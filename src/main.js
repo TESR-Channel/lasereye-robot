@@ -1,8 +1,8 @@
-import '@fontsource/mali/500.css';
-import '@fontsource/mali/700.css';
+import '@fontsource/chakra-petch/600.css';
+import '@fontsource/chakra-petch/700.css';
 import { Capacitor } from '@capacitor/core';
 import { createFace } from './face.js';
-import { think, greeting } from './brain.js';
+import { think, greeting, useAI } from './brain.js';
 import { askMic, listen, stopListening, speak } from './speech.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { VERSION, markHealthy, checkUpdate } from './update.js';
@@ -13,28 +13,37 @@ const native = Capacitor.isNativePlatform();
 let awake = false, busy = false, listening = false, canHear = false, quiet = 0, asleep = false;
 let hearTurn = 0, present = false, lastFace = 0, lastGreet = -1e9, camOn = false, bubbleTimer;
 
-function bubble(text, heard = false, ms = 4500) {
+function bubble(text, ms = 6000) {
   clearTimeout(bubbleTimer);
-  $('bubble').textContent = text;
-  $('bubble').className = 'on' + (heard ? ' heard' : '');
-  bubbleTimer = setTimeout(() => { $('bubble').className = ''; }, ms);
+  $('reply').textContent = text; $('reply').className = 'on';
+  bubbleTimer = setTimeout(() => { $('reply').className = ''; }, ms);
 }
+// โชว์สิ่งที่หุ่นยนต์ได้ยิน ถ้าเพี้ยนให้แตะแล้วแก้ในช่องพิมพ์
+function showHeard(text, editable = true) {
+  $('heard').hidden = !text; $('heard').classList.toggle('live', !editable);
+  $('heardText').textContent = text;
+}
+$('heard').onclick = () => {
+  if (busy) return;
+  cancelHear();
+  $('text').value = $('heardText').textContent; $('text').focus();
+};
 
 async function say(text, mood = 'happy') {
   busy = true;
-  bubble(text, false, 60000);
+  bubble(text, 60000);
   face.show(mood, 60); face.talk(true);
   await speak(text);
   face.talk(false); face.show(mood, 1.2);
-  bubble(text, false, 1800);
+  bubble(text, 6000);
   busy = false;
 }
 
 async function answer(text) {
   if (busy || !text.trim()) return;
   busy = true; quiet = 0; asleep = false; face.setBase('normal');
-  bubble(text, true, 8000);
-  face.show('thinking', 10);
+  showHeard(text); $('reply').className = '';
+  face.show('thinking', 60);
   await new Promise(r => setTimeout(r, 450));
   const r = await think(text);
   await say(r.say, r.mood);
@@ -42,15 +51,16 @@ async function answer(text) {
 }
 
 function endHear() {
-  listening = false; $('talk').classList.remove('on'); $('talkText').textContent = 'พูดกับตาโต';
+  listening = false; $('talk').classList.remove('on'); $('talkText').textContent = 'กดแล้วพูด';
 }
+function cancelHear() { if (listening) { hearTurn++; endHear(); stopListening(); face.show('normal', .1); } }
 async function hear() {
   if (busy || listening || !canHear || document.hidden || $('settings').open) return;
   const turn = ++hearTurn;
   listening = true; face.show('listening', 30);
   $('talk').classList.add('on'); $('talkText').textContent = 'กำลังฟัง…';
   let text = '';
-  try { text = await listen(); }
+  try { text = await listen(t => { if (turn === hearTurn) showHeard(t, false); }); }
   catch (e) {
     console.warn('listen', e);
     if (/permission|not-allowed|service-not-allowed|unsupported|audio-capture/i.test(e.message)) { canHear = false; $('talk').hidden = true; bubble('ใช้ไมค์ไม่ได้ พิมพ์คุยกันแทนได้นะ'); }
@@ -74,7 +84,7 @@ function onFace(f) {
   } else if (present && now - lastFace > 2500) present = false;
 }
 // เห็นหน้าคนก็ฟังเอง แต่ถ้าเงียบ 3 รอบจะหยุดจนกว่าจะแตะปุ่มหรือมีคนเดินมาใหม่
-setInterval(() => { if (awake && present && !asleep && $('auto').checked && quiet < 3) hear(); }, 500);
+setInterval(() => { if (awake && present && !asleep && $('auto').checked && quiet < 3 && document.activeElement !== $('text') && !$('text').value) hear(); }, 500);
 
 const camLabel = f => { $('camInfo').textContent = f === 'environment' ? 'ใช้กล้องหลัง' : 'ใช้กล้องหน้า'; };
 async function openCamera(start) {
@@ -94,12 +104,13 @@ $('wake').onclick = async () => {
   $('talk').hidden = !canHear;
   busy = false;
   lastGreet = performance.now();
-  await say(seen ? 'สวัสดีจ้า เราชื่อตาโต ขยับไปมาดูสิ ตาโตมองตามได้นะ' : 'สวัสดีจ้า เราชื่อตาโต ลองลากนิ้วบนจอดูสิ');
+  await say(seen ? 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย มีอะไรคุยกับผมได้เลย' : 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย พูดหรือพิมพ์คุยกับผมได้เลย');
 };
 $('talk').onclick = () => { quiet = 0; if (listening) stopListening(); else { asleep = false; face.setBase('normal'); hear(); } };
-$('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (busy || !t.trim()) return; if (listening) { hearTurn++; endHear(); stopListening(); } $('text').value = ''; answer(t); };
+$('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (busy || !t.trim()) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
+$('text').onfocus = cancelHear;
 
-const layout = () => face.setPadding(84, ($('bar').hidden ? $('start') : $('bar')).offsetHeight);
+const layout = () => face.setPadding(innerHeight < 480 ? 56 : 104, ($('bar').hidden ? $('start') : $('bar')).offsetHeight);
 new ResizeObserver(layout).observe($('start')); new ResizeObserver(layout).observe($('bar')); layout();
 
 // ลากนิ้ว = มองตามนิ้ว, จิ้มตา = กะพริบตา
@@ -110,7 +121,7 @@ $('face').onpointerdown = e => {
   follow(e); face.blink();
   if (!awake || busy) return;
   clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1200);
-  if (++taps >= 4) { taps = 0; if (!listening) say(['จั๊กจี้นะ!', 'อย่าจิ้มตาสิ เจ็บนะ'][Math.random() * 2 | 0], 'angry'); }
+  if (++taps >= 4) { taps = 0; if (!listening) say(['อย่าจิ้มกระบังหน้าผมครับ!', 'เลนส์เลอะหมดแล้วครับ'][Math.random() * 2 | 0], 'angry'); }
 };
 
 $('gear').onclick = () => { stopListening(); $('settings').showModal(); };
@@ -146,3 +157,10 @@ document.addEventListener('visibilitychange', stayOn); stayOn();
 
 markHealthy();
 checkUpdate(() => !awake).then(t => { $('updInfo').textContent = t; });
+
+// หน้าตัวอย่างบน claude.ai คุยกับ Claude ได้โดยไม่ต้องมี API key
+globalThis.claude?.use?.('sample').then(sample => {
+  if (!sample) return;
+  $('brainInfo').textContent = 'Claude';
+  useAI(messages => sample.json(messages, { cache: false, signal: AbortSignal.timeout(60000) }));
+}).catch(() => {});

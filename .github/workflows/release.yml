@@ -29,7 +29,7 @@ jobs:
         working-directory: android
       - run: node scripts/make-site.mjs
       - uses: actions/upload-artifact@v7
-        with: { name: tato-apk, path: site/tato.apk }
+        with: { name: lasereye-apk, path: site/lasereye.apk }
       - uses: actions/upload-pages-artifact@v5
         with: { path: site }
   deploy:

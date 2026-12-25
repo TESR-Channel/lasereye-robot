@@ -14,4 +14,4 @@ cpSync('dist', 'site', { recursive: true });
 const checksum = createHash('sha256').update(readFileSync(`site/${zip}`)).digest('hex');
 writeFileSync('site/latest.json', JSON.stringify({ version, native: nativeLevel, url: zip, checksum }));
 const apk = 'android/app/build/outputs/apk/debug/app-debug.apk';
-if (existsSync(apk)) cpSync(apk, 'site/tato.apk');
+if (existsSync(apk)) cpSync(apk, 'site/lasereye.apk');

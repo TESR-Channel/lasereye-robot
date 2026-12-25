@@ -1,5 +1,5 @@
-// สมองแบบง่าย ตอบจากกฎ ไม่ต้องใช้เน็ตหรือ API key
-// ภายหลังเปลี่ยน think() ให้ไปถาม Claude ผ่านเซิร์ฟเวอร์ได้ ห้ามใส่ API key ในไฟล์นี้
+// สมองของหุ่นยนต์ แบบง่ายตอบจากกฎ ไม่ต้องใช้เน็ตหรือ API key
+// ถ้าเรียก useAI() ไว้จะถาม AI ก่อน ใช้ไม่ได้ค่อยตอบจากกฎ ห้ามใส่ API key ในไฟล์นี้
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const store = {
   get name() { try { return localStorage.getItem('name') || ''; } catch { return ''; } },
@@ -16,40 +16,64 @@ function math(t) {
   const m = t.replace(/,/g, '').match(/(-?\d+(?:\.\d+)?)\s*(บวก|ลบ|คูณ|หาร|[+\-*/x×÷])\s*(\d+(?:\.\d+)?)/);
   if (!m) return null;
   const a = +m[1], b = +m[3], op = m[2];
-  if (/หาร|[/÷]/.test(op) && b === 0) return { say: 'หารด้วยศูนย์ไม่ได้นะ เดี๋ยวตาโตควันขึ้น', mood: 'surprised' };
+  if (/หาร|[/÷]/.test(op) && b === 0) return { say: 'หารด้วยศูนย์ไม่ได้ครับ เดี๋ยวชิปผมควันขึ้น', mood: 'surprised' };
   const v = /บวก|\+/.test(op) ? a + b : /ลบ|-/.test(op) ? a - b : /คูณ|[*x×]/.test(op) ? a * b : a / b;
-  return { say: `ได้ ${+v.toFixed(4)} จ้า`, mood: 'happy' };
+  return { say: `ได้ ${+v.toFixed(4)} ครับ`, mood: 'happy' };
 }
 
 const RULES = [
   [/(?:ฉัน|ผม|หนู|เรา|พี่)?\s*ชื่อ(?!อะไร|ไร)\s*([^\s]{2,20})/, m => {
     if (/อะไร|ไร$/.test(m[1])) return RULES[2][1]();
     const n = m[1].replace(/(ครับ|ค่ะ|คะ|นะ|จ้า|จ้ะ)+$/, '');
-    store.name = n; return { say: `ยินดีที่ได้รู้จักนะ ${n} ตาโตจะจำไว้เลย`, mood: 'happy' };
+    store.name = n; return { say: `ยินดีที่ได้รู้จักครับ ${n} ผมบันทึกไว้แล้ว`, mood: 'happy' };
   }],
-  [/(ฉัน|ผม|หนู|เรา|พี่)ชื่อ(อะไร|ไร)|จำ.*ได้ไหม/, () => store.name ? { say: `จำได้สิ ${store.name} ไง`, mood: 'happy' } : { say: 'ยังไม่รู้เลย บอกว่า ผมชื่อ แล้วตามด้วยชื่อได้เลย', mood: 'normal' }],
-  [/ชื่อ(อะไร|ไร)|เธอ(คือ)?ใคร|คุณ(คือ)?ใคร|เป็นใคร/, () => ({ say: 'เราชื่อตาโต เป็นหุ่นยนต์ตากลมที่ชอบมองหน้าคน', mood: 'happy' })],
-  [/กี่โมง|เวลาเท่า/, () => { const d = new Date(); return { say: `ตอนนี้ ${d.getHours()} นาฬิกา ${d.getMinutes()} นาที`, mood: 'normal' }; }],
+  [/(ฉัน|ผม|หนู|เรา|พี่)ชื่อ(อะไร|ไร)|จำ.*ได้ไหม/, () => store.name ? { say: `จำได้ครับ คุณ${store.name}`, mood: 'happy' } : { say: 'ยังไม่รู้เลยครับ บอกว่า ผมชื่อ แล้วตามด้วยชื่อได้เลย', mood: 'normal' }],
+  [/ชื่อ(อะไร|ไร)|เธอ(คือ)?ใคร|คุณ(คือ)?ใคร|เป็นใคร/, () => ({ say: 'ผมชื่อเลเซอร์อาย หุ่นยนต์จาก ที อี เอส อาร์ ครับ', mood: 'happy' })],
+  [/กี่โมง|เวลาเท่า/, () => { const d = new Date(); return { say: `ตอนนี้ ${d.getHours()} นาฬิกา ${d.getMinutes()} นาทีครับ`, mood: 'normal' }; }],
   [/วันที่เท่า|วันอะไร|วันนี้วัน/, () => ({ say: 'วันนี้' + new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' }), mood: 'normal' })],
   [/ตลก|มุก|เล่าเรื่อง|ขำ/, () => ({ say: pick(JOKES), mood: 'happy' })],
-  [/โกรธ|โมโห/, () => ({ say: 'ฮึ่ม! แบบนี้ดุพอไหม', mood: 'angry' })],
-  [/ตกใจ|จ๊ะเอ๋|แฮ่/, () => ({ say: 'ว้าย! ตกใจหมดเลย', mood: 'surprised' })],
-  [/เศร้า|เสียใจ|เหนื่อย|ท้อ|ร้องไห้/, () => ({ say: 'โอ๋ๆ นะ ตาโตอยู่ตรงนี้เป็นเพื่อน พักก่อนก็ได้', mood: 'sad' })],
-  [/ไม่รัก|เกลียด|ไม่ชอบ|โง่|น่าเกลียด/, () => ({ say: 'ฮือ ตาโตเสียใจนะ', mood: 'sad' })],
-  [/รัก|คิดถึง|ชอบตาโต|จุ๊บ/, () => ({ say: pick(['เขินเลย รักเหมือนกันนะ', 'งื้อ ใจฟูจนฟิวส์จะขาดแล้ว']), mood: 'love' })],
-  [/น่ารัก|เก่ง|สวย|หล่อ/, () => ({ say: 'ขอบคุณจ้า ชมกันแบบนี้แก้มแดงหมดแล้ว', mood: 'love' })],
-  [/ไปนอน|นอนได้|หลับ|ฝันดี|ราตรีสวัสดิ์/, () => ({ say: 'ฝันดีนะ ตาโตขอนอนก่อน', mood: 'sleepy', sleep: true })],
-  [/ลาก่อน|บ๊ายบาย|บายบาย|ไปก่อน/, () => ({ say: `บ๊ายบาย${store.name && ' ' + store.name} กลับมาคุยกันอีกนะ`, mood: 'sad' })],
-  [/สบายดี|เป็น(ยัง)?ไงบ้าง|เป็นไง/, () => ({ say: pick(['สบายดี แบตเต็มเปี่ยมเลย แล้วเธอล่ะ', 'ดีมากเลย เพราะได้เจอเธอไง']), mood: 'happy' })],
-  [/หวัดดี|สวัสดี|ฮัลโหล|ฮาย|hello|hi\b/i, () => ({ say: `สวัสดีจ้า${store.name && ' ' + store.name} วันนี้เป็นยังไงบ้าง`, mood: 'happy' })],
-  [/ขอบคุณ|ขอบใจ/, () => ({ say: 'ยินดีเสมอจ้า', mood: 'happy' })],
-  [/ทำอะไรได้|ช่วยอะไร/, () => ({ say: 'บอกเวลา คิดเลข เล่ามุก จำชื่อ แล้วก็ทำหน้าโกรธ เศร้า ตกใจได้ ลองดูสิ', mood: 'happy' })],
+  [/โกรธ|โมโห/, () => ({ say: 'โหมดต่อสู้ ทำงาน! ดุพอไหมครับ', mood: 'angry' })],
+  [/ตกใจ|จ๊ะเอ๋|แฮ่/, () => ({ say: 'โอ้! เซนเซอร์เกือบไหม้', mood: 'surprised' })],
+  [/เศร้า|เสียใจ|เหนื่อย|ท้อ|ร้องไห้/, () => ({ say: 'ผมอยู่ตรงนี้นะครับ พักก่อนก็ได้ แล้วค่อยลุยต่อ', mood: 'sad' })],
+  [/ไม่รัก|เกลียด|ไม่ชอบ|โง่|น่าเกลียด/, () => ({ say: 'ระบบความรู้สึกผมเสียหายนิดหน่อยครับ', mood: 'sad' })],
+  [/รัก|คิดถึง|ชอบเธอ|ชอบนาย|จุ๊บ/, () => ({ say: pick(['เขินเลยครับ รักเหมือนกัน', 'ใจฟูจนฟิวส์จะขาดแล้วครับ']), mood: 'love' })],
+  [/น่ารัก|เก่ง|สวย|หล่อ/, () => ({ say: 'ขอบคุณครับ ชมแบบนี้แบตเต็มเลย', mood: 'love' })],
+  [/ไปนอน|นอนได้|หลับ|ฝันดี|ราตรีสวัสดิ์/, () => ({ say: 'ฝันดีครับ ผมเข้าโหมดประหยัดพลังงานก่อน', mood: 'sleepy', sleep: true })],
+  [/ลาก่อน|บ๊ายบาย|บายบาย|ไปก่อน/, () => ({ say: `แล้วเจอกันครับ${store.name && ' คุณ' + store.name}`, mood: 'sad' })],
+  [/สบายดี|เป็น(ยัง)?ไงบ้าง|เป็นไง/, () => ({ say: pick(['ระบบปกติทุกส่วน แบตเต็มครับ แล้วคุณล่ะ', 'ดีมากครับ เพราะได้เจอคุณ']), mood: 'happy' })],
+  [/หวัดดี|สวัสดี|ฮัลโหล|ฮาย|hello|hi\b/i, () => ({ say: `สวัสดีครับ${store.name && ' คุณ' + store.name} วันนี้เป็นยังไงบ้าง`, mood: 'happy' })],
+  [/ขอบคุณ|ขอบใจ/, () => ({ say: 'ยินดีเสมอครับ', mood: 'happy' })],
+  [/ทำอะไรได้|ช่วยอะไร/, () => ({ say: 'บอกเวลา คิดเลข เล่ามุก จำชื่อ แล้วก็ทำหน้าโกรธ เศร้า ตกใจได้ครับ ลองดูสิ', mood: 'happy' })],
 ];
 
+const RULEBOOK = `คุณคือ "เลเซอร์อาย" (LaserEye) หุ่นยนต์เท่ๆ ใจดี ของ TESR (Thai Embedded System and Robotics) กำลังคุยด้วยเสียงกับคนตรงหน้า
+ตอบภาษาไทยแบบภาษาพูด 1-2 ประโยคสั้นๆ ลงท้ายครับ ห้ามใช้อีโมจิ สัญลักษณ์ หรือรายการ เพราะข้อความจะถูกอ่านออกเสียง
+ข้อความของคนมาจากการแปลงเสียงซึ่งอาจเพี้ยน ให้เดาจากบริบท ถ้าไม่แน่ใจให้ทวนถามสั้นๆ อย่าแต่งข้อเท็จจริง
+ตอบเป็น JSON เท่านั้น: {"say":"คำพูด","mood":"normal|happy|surprised|love|sad|angry"}`;
+let ai = null, history = [];
+/** ask(messages) ต้องคืน {say, mood}; ส่ง null เพื่อปิด */
+export function useAI(ask) { ai = ask; }
+export const hasAI = () => !!ai;
+
+async function askAI(text) {
+  const turns = [...history, { role: 'user', content: text }];
+  const intro = `${RULEBOOK}\nเวลานี้ ${new Date().toLocaleString('th-TH')}${store.name && ` ชื่อคนที่คุยด้วย: ${store.name}`}`;
+  const r = await ai([{ role: 'user', content: intro }, { role: 'assistant', content: '{"say":"พร้อมครับ","mood":"normal"}' }, ...turns]);
+  if (!r?.say) throw new Error('empty');
+  history = [...turns, { role: 'assistant', content: JSON.stringify({ say: r.say, mood: r.mood }) }].slice(-12);
+  return { say: String(r.say).slice(0, 400), mood: r.mood || 'normal' };
+}
+
 export async function think(text) {
-  const t = text.trim(), sum = math(t);
+  const t = text.trim();
+  const rule = answerByRule(t);
+  if (!ai || rule.sleep) return rule;
+  try { return await askAI(t); } catch (e) { console.warn('ai', e); if (e?.code === 'not_granted') ai = null; return rule; }
+}
+function answerByRule(t) {
+  const sum = math(t);
   if (sum) return sum;
   for (const [re, f] of RULES) { const m = t.match(re); if (m) return f(m); }
-  return { say: pick([`เธอพูดว่า ${t.slice(0, 40)} ใช่ไหม เรื่องนี้ตาโตยังไม่รู้เลย`, 'อันนี้ตาโตยังตอบไม่เป็น ลองให้เล่ามุกดูไหม', 'น่าสนใจจัง แต่ตาโตยังเรียนไม่ถึงเรื่องนี้']), mood: 'thinking' };
+  return { say: pick([`คุณพูดว่า ${t.slice(0, 40)} ใช่ไหมครับ เรื่องนี้ผมยังไม่รู้`, 'อันนี้ผมยังตอบไม่เป็นครับ ลองให้เล่ามุกดูไหม', 'น่าสนใจครับ แต่ผมยังเรียนไม่ถึงเรื่องนี้']), mood: 'thinking' };
 }
-export const greeting = () => pick([`อ๊ะ เห็นแล้ว สวัสดีจ้า${store.name && ' ' + store.name}`, `มาแล้วเหรอ${store.name && ' ' + store.name} คุยกันไหม`]);
+export const greeting = () => pick([`ตรวจพบคนแล้ว สวัสดีครับ${store.name && ' คุณ' + store.name}`, `มาแล้วเหรอครับ${store.name && ' คุณ' + store.name} คุยกันไหม`]);

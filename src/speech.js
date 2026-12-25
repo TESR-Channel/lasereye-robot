@@ -16,13 +16,13 @@ export async function askMic() {
 }
 
 /** ฟังหนึ่งประโยค คืนข้อความ หรือ '' ถ้าไม่ได้ยินอะไร; โยน error เมื่อใช้ไมค์ไม่ได้ */
-export async function listen() {
+export async function listen(onPartial = () => {}) {
   // บางเครื่องเงียบหายไปเลยถ้าไม่ได้ยินเสียง จึงตัดจบเองที่ 15 วินาที
   let t;
   const limit = new Promise(r => { t = setTimeout(() => { stopListening(); r(''); }, 15000); });
-  try { return await Promise.race([hearOnce(), limit]); } finally { clearTimeout(t); }
+  try { return await Promise.race([hearOnce(onPartial), limit]); } finally { clearTimeout(t); }
 }
-async function hearOnce() {
+async function hearOnce(onPartial) {
   if (native) {
     try {
       const { matches } = await Ear.start({ language: 'th-TH', maxResults: 1, partialResults: false, popup: false });
@@ -37,7 +37,8 @@ async function hearOnce() {
     let heard = '', bad;
     active = new WebEar();
     active.lang = 'th-TH';
-    active.onresult = e => { heard = e.results[0][0].transcript; };
+    active.interimResults = true;
+    active.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(''); onPartial(heard); };
     active.onerror = e => { if (!/no-speech|aborted/.test(e.error)) bad = new Error(e.error); };
     active.onend = () => bad ? no(bad) : ok(heard);
     active.start();
@@ -50,7 +51,7 @@ export async function speak(text) {
   const silent = () => new Promise(r => setTimeout(() => r(false), 700 + text.length * 65));
   try {
     if (native) {
-      await Mouth.speak({ text, lang: 'th-TH', rate: 1.05, pitch: 1.35 });
+      await Mouth.speak({ text, lang: 'th-TH', rate: 1.05, pitch: .8 });
       return true;
     }
     if (!globalThis.speechSynthesis) return silent();
@@ -64,7 +65,7 @@ export async function speak(text) {
     if (!voice) return silent();
     return await new Promise(r => {
       const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice; u.lang = 'th-TH'; u.pitch = 1.35; u.rate = 1.05;
+      u.voice = voice; u.lang = 'th-TH'; u.pitch = .8; u.rate = 1.05;
       const end = v => { clearTimeout(t); r(v); };
       const t = setTimeout(() => { speechSynthesis.cancel(); end(false); }, 4000 + text.length * 160);
       u.onend = () => end(true); u.onerror = () => end(false);

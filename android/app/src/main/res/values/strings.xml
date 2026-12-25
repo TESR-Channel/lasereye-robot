@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ตาโต</string>
-    <string name="title_activity_main">ตาโต</string>
+    <string name="app_name">LaserEye</string>
+    <string name="title_activity_main">LaserEye</string>
     <string name="package_name">com.tesr.robotface</string>
     <string name="custom_url_scheme">com.tesr.robotface</string>
 </resources>

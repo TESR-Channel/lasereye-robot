@@ -2,27 +2,29 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<title>ตาโต หน้าหุ่นยนต์มีชีวิต</title>
-<meta name="claude:search" content="An animated robot face with big round eyes that follow a finger, blink, change mood and answer typed Thai messages. A full-screen playful character on a coloured ground, also known as a robot face, virtual pet or talking avatar.">
+<title>LaserEye หน้าหุ่นยนต์พูดได้</title>
+<meta name="claude:search" content="A full-screen animated robot face in black and gold with glowing red laser eyes, drawn from the TESR LaserEye logo. It follows a face or finger, blinks, listens, shows what it heard, and answers in Thai by voice; typing works too. Also known as a talking robot head or voice assistant avatar.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#ffc53a">
+<meta name="theme-color" content="#14060a">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-<canvas id="face" aria-label="หน้าหุ่นยนต์ตาโต"></canvas>
+<canvas id="face" aria-label="หน้าหุ่นยนต์ LaserEye"></canvas>
 
-<div id="bubble" role="status" aria-live="polite"></div>
+<div id="caption">
+  <button id="heard" hidden><span id="heardText"></span><b>แก้</b></button>
+  <p id="reply" role="status" aria-live="polite"></p>
+</div>
 
 <main id="start">
-  <h1>ตาโต</h1>
-  <p id="intro">แตะเพื่อปลุก แล้วคุยกันได้เลย</p>
-  <button id="wake">ปลุกตาโต</button>
+  <h1>LaserEye</h1>
+  <button id="wake">ปลุกหุ่นยนต์</button>
 </main>
 
 <div id="bar" hidden>
-  <button id="talk"><span id="talkText">พูดกับตาโต</span></button>
+  <button id="talk"><span id="talkText">กดแล้วพูด</span></button>
   <form id="typed">
-    <input id="text" autocomplete="off" placeholder="พิมพ์คุยก็ได้" aria-label="ข้อความ">
+    <input id="text" autocomplete="off" placeholder="หรือพิมพ์ที่นี่" aria-label="ข้อความ">
     <button>ส่ง</button>
   </form>
   <button id="gear" aria-label="ตั้งค่า">
@@ -34,6 +36,7 @@
   <h2>ตั้งค่า</h2>
   <label class="row">ฟังเองเมื่อเห็นหน้าคน <input type="checkbox" id="auto" checked></label>
   <div class="row"><span>กล้อง <small id="camInfo">ยังไม่เปิด</small></span><button id="flip">สลับหน้า/หลัง</button></div>
+  <div class="row"><span>สมอง <small id="brainInfo">แบบง่าย ตอบจากกฎที่ตั้งไว้</small></span></div>
   <video id="cam" muted playsinline></video>
   <div class="row"><span>บลูทูธ <small id="bleInfo">ยังไม่ทดสอบ</small></span><button id="ble">ค้นหาอุปกรณ์</button></div>
   <div class="row"><span>เวอร์ชัน <b id="ver"></b> <small id="updInfo"></small></span><button id="upd">เช็กอัปเดต</button></div>
