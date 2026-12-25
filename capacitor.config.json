@@ -1,0 +1,8 @@
+{
+  "appId": "com.tesr.robotface",
+  "appName": "ตาโต",
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorUpdater": { "autoUpdate": false, "statsUrl": "", "resetWhenUpdate": true, "appReadyTimeout": 15000 }
+  }
+}
