@@ -14,6 +14,7 @@ export default defineConfig({
     output: { chunkFileNames: c => `assets/${c.moduleIds.some(id => id.includes('/src/admin/')) ? 'admin-shared' : '[name]'}-[hash].js` } } },
   define: {
     __VERSION__: Number(process.env.APP_VERSION || 0),
+    __BUILT__: Date.now(),
     __FEED__: JSON.stringify(process.env.APP_FEED || ''),
     __NATIVE__: pkg.nativeLevel,
   },
