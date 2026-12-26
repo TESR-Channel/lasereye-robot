@@ -4,16 +4,18 @@ import P from './logo-paths.js';
 
 // bulge: ความอ้วนของตา, arc: โก่งขึ้น(+)/ตก(-), glow: ความสว่าง
 const MOODS = {
-  normal:    { bg: [92, 10, 18],  laser: [255, 45, 45],  bulge: 24, arc: 0,   glow: 1 },
-  happy:     { bg: [112, 34, 14], laser: [255, 86, 46],  bulge: 15, arc: 26,  glow: 1.1 },
-  listening: { bg: [8, 66, 78],   laser: [64, 232, 255], bulge: 29, arc: 0,   glow: 1.2 },
-  thinking:  { bg: [84, 58, 12],  laser: [255, 190, 60], bulge: 13, arc: 0,   glow: .9 },
-  surprised: { bg: [96, 42, 16],  laser: [255, 120, 60], bulge: 44, arc: 0,   glow: 1.4 },
-  love:      { bg: [116, 16, 62], laser: [255, 84, 160], bulge: 18, arc: 28,  glow: 1.3 },
-  sad:       { bg: [22, 38, 78],  laser: [92, 148, 255], bulge: 16, arc: -20, glow: .6 },
-  angry:     { bg: [120, 6, 6],   laser: [255, 24, 10],  bulge: 19, arc: -6,  glow: 1.7 },
+  normal:    { bg: [92, 10, 18],  laser: [255, 45, 45],  bulge: 9, arc: 0,   glow: 1 },
+  happy:     { bg: [112, 34, 14], laser: [255, 86, 46],  bulge: 8, arc: 26,  glow: 1.1 },
+  listening: { bg: [8, 66, 78],   laser: [64, 232, 255], bulge: 12, arc: 0,   glow: 1.2 },
+  thinking:  { bg: [84, 58, 12],  laser: [255, 190, 60], bulge: 8, arc: 0,   glow: .9 },
+  surprised: { bg: [96, 42, 16],  laser: [255, 120, 60], bulge: 18, arc: 0,   glow: 1.4 },
+  love:      { bg: [116, 16, 62], laser: [255, 84, 160], bulge: 14, arc: 28,  glow: 1.3 },
+  sad:       { bg: [22, 38, 78],  laser: [92, 148, 255], bulge: 7, arc: -20, glow: .6 },
+  angry:     { bg: [120, 6, 6],   laser: [255, 24, 10],  bulge: 10, arc: -6,  glow: 1.7 },
   sleepy:    { bg: [30, 14, 22],  laser: [200, 30, 40],  bulge: 0,  arc: 0,   glow: .16 },
 };
+// ลำแสงกวาดไปมา [ความกว้าง, ความเร็ว] ตามอารมณ์
+const SWEEP = { normal: [.95, 1.7], happy: [.7, 2.4], listening: [.3, 3.2], thinking: [0, 1], surprised: [.15, 6], love: [.3, 1.6], sad: [.5, .8], angry: [.8, 4], sleepy: [0, 1] };
 const CX = 1204, CY = 1212, BLACK = '#0b0b0d';
 const LAYERS = { helmet: ['helmetS', 'helmet'], jaw: ['jawS', 'jaw'], visor: ['visorS', 'visor'] };
 const paths = Object.fromEntries(Object.entries(P).map(([k, d]) => [k, new Path2D(d)]));
@@ -46,6 +48,7 @@ export function createFace(canvas) {
   let talking = false, voice = null, beat = 0, wide = .4, nextBlink = 2, blinkAt = -9;
   const s = { nod: 0, x: 0, y: 0, vx: 0, vy: 0, open: 0, ...MOODS.sleepy, bg: [...MOODS.sleepy.bg], laser: [...MOODS.sleepy.laser] };
   const bars = Array(11).fill(0);
+  let beam = 0, beamV = 0, sweepAt = 0, sweep = 0;
   let act = null, nextAct = 3, lastAct = '', pulse = 0, breathe = 0;
 
   function resize() {
@@ -106,11 +109,18 @@ export function createFace(canvas) {
     if (p >= 1) { act = null; nextAct = clock + 2 + Math.random() * 3.5; }
     if (act?.look) t = act.look(p, act.side);
     const smile = act?.smile?.(p) || 0;
-    s.arc += (m.arc + smile * 24 - s.arc) * k; s.bulge += (m.bulge - smile * 9 - s.bulge) * k;
+    s.arc += (m.arc + smile * 24 - s.arc) * k; s.bulge += (m.bulge - smile * 2 - s.bulge) * k;
     s.nod = act?.bob?.(p) || 0;
     if (mood === 'thinking' && !calm) t = { x: Math.sin(clock * 5) * .9, y: -.3 }; // กวาดแบบสแกน
     s.vx += ((t.x - s.x) * 150 - s.vx * 21) * dt; s.x += s.vx * dt;
     s.vy += ((t.y - s.y) * 150 - s.vy * 21) * dt; s.y += s.vy * dt;
+
+    // ลำแสงวิ่งรอบจุดที่มอง และทิ้งหางไว้ข้างหลัง
+    const [span, speed] = SWEEP[mood];
+    sweep += ((calm ? 0 : span * (act?.look ? .25 : 1)) - sweep) * slow; sweepAt += dt * speed;
+    const to = Math.max(-1.25, Math.min(1.25, s.x * .8 + Math.sin(sweepAt) * sweep));
+    if (dt > 0) beamV += ((to - beam) / dt - beamV) * ease(dt, 14);
+    beam = to;
 
     const v = talking && voice ? voice() : { open: act?.jaw?.(p) || 0, wide: .4, beat: 0 };
     s.open += (v.open - s.open) * ease(dt, 32);
@@ -129,9 +139,10 @@ export function createFace(canvas) {
   function eyeShape(side, focus, blink, grow) {
     const up = [], down = [], n = 36;
     for (let i = 0; i <= n; i++) {
-      const t = i / n, [x0, y0] = curve(t), e = Math.exp(-(((t - focus) / .2) ** 2));
-      const half = (5.5 * Math.sin(Math.PI * Math.min(1, t * 1.2 + .02) / 2) + s.bulge * e) * blink * 2 + grow;
-      const x = side < 0 ? x0 : 2 * CX - x0, y = y0 - s.arc * 2 * e + s.y * 14 * e;
+      const t = i / n, [x0, y0] = curve(t), tail = (t - focus) * side * beamV > 0 ? Math.min(.3, Math.abs(beamV) * .16) : 0;
+      const e = Math.exp(-(((t - focus) / (.09 + tail * .6)) ** 2));
+      const half = (4.5 * Math.sin(Math.PI * Math.min(1, t * 1.2 + .02) / 2) + s.bulge * e) * blink * 2 + grow;
+      const x = side < 0 ? x0 : 2 * CX - x0, bend = Math.exp(-(((t - .5) / .3) ** 2)), y = y0 - s.arc * 2 * bend + s.y * 14 * bend;
       up.push([x, y - half]); down.push([x, y + half]);
     }
     const p = new Path2D();
@@ -145,18 +156,24 @@ export function createFace(canvas) {
     const breath = mood === 'sleepy' && !calm ? .7 + .6 * Math.sin(clock * 1.4) : 1;
     const power = s.glow * breath * (1 + pulse * .28) * (1 + beat * .45) * (.35 + .65 * shut);
     for (const side of [-1, 1]) {
-      const focus = Math.max(.2, Math.min(.84, .52 - side * s.x * .3));
-      g.fillStyle = '#150306'; g.fill(eyeShape(side, focus, 1, 13)); // ร่องกระบัง
+      const focus = Math.max(.14, Math.min(.88, .52 - side * beam * .32));
+      g.fillStyle = '#150306'; g.fill(eyeShape(side, focus, 1, 9)); // ร่องกระบัง
       g.globalCompositeOperation = 'lighter';
-      for (const [grow, a] of [[70, .05], [44, .08], [24, .13], [10, .22]]) { g.fillStyle = rgb(s.laser, Math.min(1, a * power)); g.fill(eyeShape(side, focus, shut, grow)); }
+      for (const [grow, a] of [[46, .05], [28, .09], [14, .16], [6, .28]]) { g.fillStyle = rgb(s.laser, Math.min(1, a * power)); g.fill(eyeShape(side, focus, shut, grow)); }
       g.globalCompositeOperation = 'source-over';
-      g.fillStyle = rgb(s.laser, Math.min(1, .3 + power)); g.fill(eyeShape(side, focus, shut, 0));
+      // เส้นหรี่ๆ ทั้งเส้น แล้วสว่างจัดตรงลำแสง พร้อมหางที่ค่อยๆ จางตามหลัง
+      const line = eyeShape(side, focus, shut, 0), mid = side < 0 ? curve(focus)[0] : 2 * CX - curve(focus)[0];
+      const left = 90 + Math.max(0, beamV) * 130, right = 90 + Math.max(0, -beamV) * 130;
+      const shine = g.createLinearGradient(mid - left, 0, mid + right, 0), on = Math.min(1, .3 + power);
+      shine.addColorStop(0, rgb(s.laser, 0)); shine.addColorStop(left / (left + right), rgb(s.laser.map(v => v + (255 - v) * .1), on)); shine.addColorStop(1, rgb(s.laser, 0));
+      g.fillStyle = rgb(s.laser, on * .45); g.fill(line);
+      g.fillStyle = shine; g.fill(line);
       // จุดร้อนตรงกลางตา
-      const [x0, y0] = curve(focus), x = side < 0 ? x0 : 2 * CX - x0, y = y0 - s.arc * 2 + s.y * 14, r = s.bulge * 2 * shut;
-      if (r > 3) {
+      const [x0, y0] = curve(focus), x = side < 0 ? x0 : 2 * CX - x0, bend = Math.exp(-(((focus - .5) / .3) ** 2)), y = y0 + (s.y * 14 - s.arc * 2) * bend, [xa, ya] = curve(focus - .04), [xb, yb] = curve(focus + .04), tilt = -side * Math.atan2(yb - ya, xb - xa), r = s.bulge * 2 * shut;
+      if (r > 2) {
         g.fillStyle = 'rgba(255,248,240,.95)';
         if (mood === 'love') heart(x, y, r * .95);
-        else { g.beginPath(); g.ellipse(x, y, r * 1.35, r * .5, side * -.42, 0, 7); g.fill(); }
+        else { g.beginPath(); g.ellipse(x, y, r * 2.4, r * .42, tilt, 0, 7); g.fill(); }
       }
     }
   }
