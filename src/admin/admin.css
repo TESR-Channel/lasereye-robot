@@ -49,3 +49,4 @@ header .grow{flex:1}
 @media (min-width:1000px){main.my{max-width:1200px;grid-template-columns:3fr 2fr;align-items:start}.side{position:sticky;top:20px}}
 /* จอเล็ก: ใส่ความรู้, ลองถาม, แล้วค่อยรายการ */
 @media (max-width:999px){main.my>.stack{display:contents}main.my>.side>*{order:1}main.my>.stack:not(.side)>:last-child{order:2}}
+footer{padding:0 20px 28px;text-align:center;color:var(--dim);font-size:15px}

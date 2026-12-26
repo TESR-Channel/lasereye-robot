@@ -4,6 +4,8 @@ import '@fontsource/chakra-petch/700.css';
 import './admin.css';
 
 const toastBox = document.getElementById('toast');
+// เลขเดียวกับเวอร์ชันของแอป มาจากเลขรันของ GitHub Actions
+document.getElementById('version').textContent = __VERSION__ ? `เวอร์ชัน ${__VERSION__} (${new Date(__BUILT__).toLocaleDateString('th-TH', { dateStyle: 'medium', timeZone: 'Asia/Bangkok' })})` : 'เวอร์ชันทดสอบ';
 export function h(tag, props = {}, ...kids) {
   const [name, ...cls] = tag.split('.');
   const el = document.createElement(name);
