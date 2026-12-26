@@ -87,3 +87,15 @@ export function batches(parts, limit = 60000) {
   if (cur.length) out.push(cur);
   return out;
 }
+
+/** ย่อรูปและพลิกให้ตั้งตรงก่อนส่งให้ AI อ่าน คืน JPEG แบบ base64 */
+export async function imageData(file) {
+  let img;
+  try { img = await createImageBitmap(file); } catch { throw new Error('เปิดรูปนี้ไม่ได้ ลองบันทึกเป็น JPG'); }
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * k)); canvas.height = Math.max(1, Math.round(img.height * k));
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); g.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', .88).split(',')[1];
+}

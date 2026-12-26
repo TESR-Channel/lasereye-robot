@@ -1,53 +1,16 @@
-import '@fontsource/chakra-petch/400.css';
-import '@fontsource/chakra-petch/700.css';
 import { post } from '../server.js';
-import { batches, csvParts, decode, pdfParts } from './files.js';
+import { knowledge } from './knowledge.js';
+import { talkBox } from './talk.js';
+import { again, btn, busy, del, field, h, select, toast, when } from './ui.js';
 
-const app = document.getElementById('app'), toastBox = document.getElementById('toast');
-let token = sessionStorage.getItem('admin') || localStorage.getItem('admin') || '', data, tab = 'docs', chat, talkLog = [];
+const app = document.getElementById('app');
+let token = sessionStorage.getItem('admin') || localStorage.getItem('admin') || '', data, tab = 'robots', robot = Number(localStorage.getItem('robot')) || undefined;
 
-function h(tag, props = {}, ...kids) {
-  const [name, ...cls] = tag.split('.');
-  const el = document.createElement(name);
-  if (cls.length) el.className = cls.join(' ');
-  for (const [k, v] of Object.entries(props)) k in el ? el[k] = v : el.setAttribute(k, v);
-  el.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false));
-  return el;
-}
-let toastTimer;
-function toast(text, bad = false) {
-  clearTimeout(toastTimer);
-  toastBox.textContent = text; toastBox.className = bad ? 'on err' : 'on';
-  toastTimer = setTimeout(() => { toastBox.className = ''; }, bad ? 7000 : 3000);
-}
 async function api(op, body = {}) {
-  try { return await post(`admin/${op}`, body, token, 150000); }
-  catch (e) { if (e.code === 'login') { logout(); } throw e; }
+  try { return await post(`admin/${op}`, { robot, ...body }, token, 150000); }
+  catch (e) { if (e.code === 'login') logout(); throw e; }
 }
 function logout() { token = ''; localStorage.removeItem('admin'); sessionStorage.removeItem('admin'); showLogin(); }
-/** ปุ่มที่กันกดซ้ำ และบอกเมื่อผิดพลาด */
-function btn(label, run, cls = '') {
-  const b = h('button' + (cls && '.' + cls), { type: 'button' }, label);
-  b.onclick = async () => {
-    b.disabled = true;
-    try { await run(b); } catch (e) { toast(e.message, true); }
-    b.disabled = false; if (b.isConnected && b.dataset.busy) { b.textContent = label; delete b.dataset.busy; }
-  };
-  return b;
-}
-const busy = (b, text) => { b.dataset.busy = 1; b.textContent = text; };
-/** กดสองครั้งเพื่อลบ */
-function del(label, run) {
-  let sure = false;
-  const b = btn(label, async () => {
-    if (!sure) { sure = true; setTimeout(() => { sure = false; b.textContent = label; }, 4000); b.textContent = 'กดอีกครั้งเพื่อลบ'; return; }
-    await run();
-  }, 'bad');
-  return b;
-}
-const field = (label, input, note) => h('label.f', {}, h('span', {}, label), input, note && h('small', {}, note));
-const select = (value, options) => { const s = h('select', {}, Object.entries(options).map(([v, t]) => h('option', { value: v }, t))); s.value = value; return s; };
-const when = t => new Date(t).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
 
 function showLogin() {
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
@@ -63,9 +26,16 @@ function showLogin() {
   };
   app.replaceChildren(h('main', { style: 'max-width:420px;padding-top:12vh' }, form)); pw.focus();
 }
-async function load(next = tab) { data = await api('overview'); tab = next; draw(); }
+async function load(next = tab) {
+  try { data = await api('overview'); } catch (e) {
+    if (e.code !== 'robot') throw e;
+    robot = undefined; data = await api('overview'); // ตัวที่เคยเลือกถูกลบไปแล้ว
+  }
+  robot = data.settings.id; localStorage.setItem('robot', robot); tab = next; draw();
+}
+const pick = (id, next) => { robot = id; return load(next); };
 
-const TABS = { docs: 'คลังความรู้', links: 'อุปกรณ์', talk: 'ลองคุย', logs: 'บันทึก', settings: 'ตั้งค่า' };
+const TABS = { robots: 'หุ่นยนต์', docs: 'คลังความรู้', links: 'อุปกรณ์', talk: 'ลองคุย', logs: 'บันทึก', settings: 'ตั้งค่า' };
 function draw() {
   const nav = h('nav', {}, Object.entries(TABS).map(([k, t]) => {
     const b = h('button', { type: 'button', onclick: () => { tab = k; draw(); } }, t);
@@ -74,64 +44,36 @@ function draw() {
   }));
   const main = h('main');
   if (!data.ai) main.append(h('p.warn', {}, 'ยังไม่ได้ใส่ Claude API key หุ่นยนต์จึงยังใช้สมองใหม่ไม่ได้'));
-  app.replaceChildren(h('header', {}, h('h1', {}, 'หลังบ้าน LaserEye'), nav), main);
+  const who = select(robot, Object.fromEntries(data.robots.map(r => [r.id, r.customer ? `${r.name} (${r.customer})` : r.name])));
+  who.setAttribute('aria-label', 'หุ่นยนต์ที่กำลังดูแล'); who.className = 'who';
+  who.onchange = () => pick(Number(who.value)).catch(e => toast(e.message, true));
+  app.replaceChildren(h('header', {}, h('h1', {}, 'หลังบ้าน LaserEye'), tab !== 'robots' && who, nav), main);
   PAGES[tab](main);
 }
 
 const PAGES = {
-  docs(main) {
-    const files = h('input', { type: 'file', multiple: true, accept: '.pdf,.csv,.tsv,.txt,.md' });
-    const scan = h('input', { type: 'checkbox' }), status = h('p.dim');
-    const title = h('input', { placeholder: 'เช่น โปรโมชันเดือนนี้' }), body = h('textarea', { placeholder: 'พิมพ์หรือวางข้อมูลที่อยากให้หุ่นยนต์รู้' });
-    async function store(name, kind, parts) {
-      const { id } = await api('docs.open', { title: name, kind });
-      const all = batches(parts);
-      for (const [i, b] of all.entries()) { status.textContent = `${name}: กำลังเก็บ ${i + 1}/${all.length}`; await api('docs.add', { id, parts: b }); }
-      await api('docs.close', { id });
+  robots(main) {
+    const name = h('input', { placeholder: 'เช่น น้องต้อนรับ' }), customer = h('input', { placeholder: 'เช่น โรงแรมดอยงาม' });
+    const list = h('section.card', {}, h('h2', {}, 'หุ่นยนต์ทั้งหมด'), h('p.dim', {}, 'แต่ละตัวมีคลังความรู้ นิสัย และอุปกรณ์แยกกัน'));
+    for (const r of data.robots) {
+      const box = h('div');
+      const share = code => {
+        const link = `${new URL('my.html', location.href).href.split('#')[0]}#${code}`;
+        box.replaceChildren(h('div.param', { style: 'display:grid;grid-template-columns:1fr' }, h('p.code', { style: 'font-size:26px' }, code), h('small', {}, 'ส่งลิงก์นี้ให้ลูกค้า ใครมีลิงก์ก็เข้าได้ และรหัสนี้แสดงครั้งเดียว'),
+          h('input', { value: link, readOnly: true, 'aria-label': 'ลิงก์ของลูกค้า' }), h('div.row', {}, btn('คัดลอกลิงก์', async () => { await navigator.clipboard.writeText(link); toast('คัดลอกแล้ว'); }, 'main'))));
+      };
+      const make = async () => { const { code } = await api('access.new', { robot: r.id }); r.open = true; state(); share(code); };
+      const access = h('div.row');
+      const state = () => access.replaceChildren(...(r.open ? [again('เปลี่ยนรหัสลูกค้า', 'รหัสเก่าจะใช้ไม่ได้ กดอีกครั้ง', make), again('ปิดหน้าลูกค้า', 'กดอีกครั้งเพื่อปิด', async () => { await api('access.off', { robot: r.id }); r.open = false; state(); box.replaceChildren(); })] : [btn('สร้างลิงก์ให้ลูกค้า', make)]));
+      state();
+      list.append(h('div.item', { style: 'display:grid;gap:12px' }, h('div.row', {}, h('div.grow', {}, h('h3', {}, r.name), r.customer && h('p.dim', {}, r.customer),
+        h('small', {}, `ความรู้ ${r.docs} เรื่อง, วันนี้คุย ${r.talks} ครั้ง, ค่า AI 30 วัน ${r.usd30.toFixed(2)} ดอลลาร์`)), btn('ดูแลตัวนี้', () => pick(r.id, 'docs'), 'main')), access, box));
     }
-    main.append(
-      h('section.card', {}, h('h2', {}, 'เพิ่มจากไฟล์'), h('p.dim', {}, 'รับไฟล์ PDF, CSV และข้อความ หน้า PDF ที่เป็นภาพสแกน ระบบจะให้ AI อ่านจากภาพ'),
-        files, h('label.c', {}, scan, 'ให้ AI อ่านจากภาพทุกหน้า (ช้ากว่าและเสียค่า AI แต่ได้ตารางครบกว่า)'),
-        h('div.row', {}, btn('เพิ่มเข้าคลัง', async b => {
-          if (!files.files.length) throw new Error('เลือกไฟล์ก่อน');
-          busy(b, 'กำลังอ่าน…');
-          const failed = [];
-          for (const f of files.files) try {
-            status.textContent = `${f.name}: กำลังเปิดไฟล์`;
-            const buf = await f.arrayBuffer(), name = f.name.replace(/\.[^.]+$/, '');
-            if (/\.pdf$/i.test(f.name)) await store(name, 'pdf', await pdfParts(buf, {
-              scan: scan.checked, ocr: async image => (await api('docs.ocr', { image })).text,
-              onPage: (n, all, ai) => { status.textContent = `${f.name}: หน้า ${n}/${all}${ai ? ' (AI อ่านจากภาพ)' : ''}`; },
-            }));
-            else if (/\.(csv|tsv)$/i.test(f.name)) await store(name, 'csv', csvParts(decode(buf)));
-            else if (/\.(txt|md)$/i.test(f.name)) await store(name, 'text', [{ page: 1, text: decode(buf) }]);
-            else throw new Error('ยังไม่รองรับไฟล์ชนิดนี้');
-          } catch (e) { console.warn(e); failed.push(`${f.name}: ${e.code || !e.name || e.name === 'Error' ? e.message : 'เปิดไฟล์ไม่ได้'}`); }
-          await load();
-          failed.length ? toast(failed.join('\n'), true) : toast('เพิ่มเข้าคลังแล้ว');
-        }, 'main'), status)),
-      h('section.card', {}, h('h2', {}, 'พิมพ์เอง'), field('เรื่อง', title), field('เนื้อหา', body),
-        h('div.row', {}, btn('เพิ่มเข้าคลัง', async () => {
-          if (!title.value.trim() || !body.value.trim()) throw new Error('ใส่ชื่อเรื่องและเนื้อหาก่อน');
-          await store(title.value, 'text', [{ page: 1, text: body.value }]); await load(); toast('เพิ่มเข้าคลังแล้ว');
-        }, 'main'))));
-    const q = h('input', { placeholder: 'เช่น วัดเปิดกี่โมง' }), found = h('div');
-    const list = h('section.card', {}, h('h2', {}, `ในคลังตอนนี้ ${data.docs.filter(d => d.ready).length} เรื่อง`));
-    if (data.docs.length) list.append(h('div.row', {}, h('div.grow', {}, q), btn('ลองค้น', async () => {
-      const r = await api('docs.search', { text: q.value });
-      found.replaceChildren(...(r.found.length ? r.found.map(x => h('div.item', {}, h('small', {}, `${x.title} ส่วนที่ ${x.page}`), h('pre', {}, x.body))) : [h('p.dim', {}, 'ไม่พบ ลองใช้คำอื่น หรือเพิ่มข้อมูลเรื่องนี้')]));
-    })), found);
-    else list.append(h('p.dim', {}, 'ยังว่างอยู่ เพิ่มไฟล์แรกได้ด้านบน'));
-    for (const d of data.docs) {
-      const view = h('div'), on = h('input', { type: 'checkbox', checked: d.enabled });
-      on.onchange = async () => { try { await api('docs.toggle', { id: d.id, enabled: on.checked }); } catch (e) { on.checked = !on.checked; toast(e.message, true); } };
-      list.append(h('div.item', {}, h('div.row', {}, h('div.grow', {}, h('h3', {}, d.title), h('small', {}, d.ready ? `${d.kind.toUpperCase()} ${d.chars.toLocaleString()} ตัวอักษร, ${when(d.created_at)}` : 'เพิ่มไม่จบ ลบแล้วเพิ่มใหม่')),
-        d.ready && h('label.c', {}, on, 'ใช้'),
-        d.ready && btn('ดู', async () => { if (view.childNodes.length) return view.replaceChildren(); const r = await api('docs.read', { id: d.id }); view.replaceChildren(h('pre', {}, r.parts.map(p => `[${p.page}] ${p.body}`).join('\n\n'))); }),
-        del('ลบ', async () => { await api('docs.delete', { id: d.id }); await load(); })), view));
-    }
-    main.append(list);
+    main.append(list, h('section.card', {}, h('h2', {}, 'เพิ่มหุ่นยนต์'), h('div.two', {}, field('ชื่อหุ่นยนต์', name), field('ลูกค้า', customer)),
+      h('div.row', {}, btn('เพิ่ม', async () => { const r = await api('robots.add', { name: name.value, customer: customer.value }); await pick(r.id, 'robots'); toast('เพิ่มแล้ว'); }, 'main'))));
   },
+
+  docs(main) { main.append(...knowledge({ api, docs: data.docs, reload: async keep => { await load(); if (keep) document.querySelector('.steps')?.replaceWith(keep); } })); },
 
   links(main) {
     const doc = h('textarea', { placeholder: 'วางเอกสาร API หรือตัวอย่างคำสั่ง curl ของอุปกรณ์' });
@@ -155,18 +97,7 @@ const PAGES = {
   },
 
   talk(main) {
-    const box = h('div', { style: 'display:grid;gap:10px' }), input = h('input', { placeholder: 'พิมพ์เหมือนพูดกับหุ่นยนต์', 'aria-label': 'ข้อความ' });
-    const show = () => box.replaceChildren(...talkLog.map(m => h('div.said' + (m.me ? '.me' : ''), {}, m.text, m.used?.length ? h('div', {}, h('small', {}, `ใช้ข้อมูลจาก: ${m.used.join(', ')}`)) : null)));
-    const send = h('button.main', {}, 'ส่ง'), form = h('form.row', {}, h('div.grow', {}, input), send);
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const text = input.value.trim(); if (!text || send.disabled) return;
-      input.value = ''; send.disabled = true; talkLog.push({ me: true, text }, { text: 'กำลังคิด…' }); show();
-      try { const r = await api('talk', { text, chat }); chat = r.chat; talkLog[talkLog.length - 1] = { text: r.say, used: r.used }; }
-      catch (err) { talkLog[talkLog.length - 1] = { text: err.message }; }
-      send.disabled = false; show(); input.focus();
-    };
-    main.append(h('section.card', {}, h('h2', {}, 'ลองคุยกับสมองตัวจริง'), h('p.dim', {}, 'คำสั่งที่ตั้งเป็นใช้งานจริงจะทำงานจริง ส่วนอุปกรณ์ในวงเน็ตของหุ่นยนต์ต้องลองที่แท็บเล็ต'), box, form)); show();
+    main.append(talkBox({ api, key: robot, title: 'ลองคุยกับสมองตัวจริง', note: 'คำสั่งที่ตั้งเป็นใช้งานจริงจะทำงานจริง ส่วนอุปกรณ์ในวงเน็ตของหุ่นยนต์ต้องลองที่แท็บเล็ต' }));
   },
 
   logs(main) {
@@ -177,7 +108,7 @@ const PAGES = {
       for (const l of logs) {
         last = l.id;
         const i = l.info;
-        list.append(h('div.item', {}, h('small', {}, `${when(l.at)} ${l.owner === 'admin' ? 'จากหลังบ้าน' : 'จากหุ่นยนต์'}`),
+        list.append(h('div.item', {}, h('small', {}, `${when(l.at)} ${{ admin: 'จากหลังบ้าน', customer: 'ลูกค้าทดลองถาม' }[l.owner] || 'จากหุ่นยนต์'}`),
           l.kind === 'say' ? h('div', {}, h('p', {}, `ถาม: ${l.input}`), h('p', {}, `ตอบ: ${l.output}`), h('small', {}, `${(i.ms / 1000).toFixed(1)} วินาที${i.used?.length ? `, ใช้ ${i.used.join(', ')}` : ', ไม่ได้ใช้คลัง'}`))
             : h('div', {}, h('p' + (l.ok ? '' : '.err'), {}, `สั่ง ${l.input}: ${l.output}`), h('pre', {}, JSON.stringify(i.would || i.args, null, 1)))));
       }
@@ -191,7 +122,7 @@ const PAGES = {
 
   settings(main) {
     const s = data.settings;
-    const f = { name: h('input', { value: s.name }), persona: h('textarea', { value: s.persona, placeholder: 'เช่น เป็นไกด์ประจำจังหวัดน่าน สุภาพ ขี้เล่นนิดๆ ถ้าคนถามเรื่องที่พักให้แนะนำเคาน์เตอร์ข้อมูล' }),
+    const f = { name: h('input', { value: s.name }), customer: h('input', { value: s.customer }), chars: h('input', { type: 'number', min: 0, value: s.max_chars }), reads: h('input', { type: 'number', min: 0, value: s.max_reads }), persona: h('textarea', { value: s.persona, placeholder: 'เช่น เป็นไกด์ประจำจังหวัดน่าน สุภาพ ขี้เล่นนิดๆ ถ้าคนถามเรื่องที่พักให้แนะนำเคาน์เตอร์ข้อมูล' }),
       model: select(s.model, { 'claude-opus-5-6': 'ฉลาดสุด (Opus 5.6)', 'claude-sonnet-5-6': 'กลางๆ (Sonnet 5.6)', 'claude-haiku-5-5': 'ประหยัดสุด (Haiku 5.5)' }),
       web: h('input', { type: 'checkbox', checked: s.web_search }), limit: h('input', { type: 'number', min: 0, value: s.daily_limit }) };
     const name = h('input', { placeholder: 'เช่น แท็บเล็ตหน้าร้าน' }), code = h('div');
@@ -200,10 +131,10 @@ const PAGES = {
       code.replaceChildren(h('p.code', {}, r.code), h('small', {}, 'ใช้ได้ครั้งเดียวภายใน 15 นาที'));
     }, 'main')), code);
     for (const d of data.devices) devices.append(h('div.item', {}, h('div.row', {}, h('div.grow', {}, h('h3', {}, d.name), h('small', {}, d.paired ? `คุยล่าสุด ${when(d.last_seen)}` : 'ยังไม่ได้ใส่รหัส')), del('ยกเลิกเครื่องนี้', async () => { await api('devices.delete', { id: d.id }); await load(); }))));
-    main.append(devices, h('section.card', {}, h('h2', {}, 'นิสัยและความฉลาด'), field('ชื่อหุ่นยนต์', f.name), field('นิสัยและหน้าที่', f.persona),
-      h('div.two', {}, field('สมอง', f.model), field('คุยได้สูงสุดต่อวัน (ครั้ง)', f.limit, 'กันค่า AI บานปลาย')), h('label.c', {}, f.web, 'ให้ค้นอินเทอร์เน็ตได้'),
-      h('div.row', {}, btn('บันทึก', async () => { await api('settings.save', { name: f.name.value, persona: f.persona.value, model: f.model.value, web_search: f.web.checked, daily_limit: Number(f.limit.value) }); await load(); toast('บันทึกแล้ว'); }, 'main'))),
-    h('div.row', {}, btn('ออกจากระบบ', logout)));
+    main.append(devices, h('section.card', {}, h('h2', {}, 'นิสัยและความฉลาด'), h('div.two', {}, field('ชื่อหุ่นยนต์', f.name), field('ลูกค้า', f.customer)), field('นิสัยและหน้าที่', f.persona),
+      h('div.two', {}, field('สมอง', f.model), field('คุยได้สูงสุดต่อวัน (ครั้ง)', f.limit, 'กันค่า AI บานปลาย')), h('div.two', {}, field('ความจุคลัง (ตัวอักษร)', f.chars, '1 ล้านตัวอักษรเท่ากับหนังสือราว 500 หน้า'), field('ลูกค้าให้ AI อ่านภาพได้ต่อวัน (หน้า)', f.reads, 'รูปภาพและ PDF สแกนเสียค่า AI ทุกหน้า')), h('label.c', {}, f.web, 'ให้ค้นอินเทอร์เน็ตได้'),
+      h('div.row', {}, btn('บันทึก', async () => { await api('settings.save', { name: f.name.value, customer: f.customer.value, max_chars: Number(f.chars.value), max_reads: Number(f.reads.value), persona: f.persona.value, model: f.model.value, web_search: f.web.checked, daily_limit: Number(f.limit.value) }); await load(); toast('บันทึกแล้ว'); }, 'main'))),
+    h('div.row', {}, btn('ออกจากระบบ', logout), data.robots.length > 1 && del('ลบหุ่นยนต์ตัวนี้และความรู้ทั้งหมด', async () => { await api('robots.delete'); robot = undefined; await load('robots'); toast('ลบแล้ว'); })));
   },
 };
 
