@@ -87,19 +87,18 @@ create table robot.attempts (at timestamptz not null default now(), ip text not 
 create function robot.search(q text[], k int, skip bigint[] default '{}')
 returns table (id bigint, title text, page int, body text, score float8)
 language sql stable set search_path = '' as $$
-  with live as (
-    select c.id, c.page, c.body, c.tokens, d.title
-    from robot.chunks c join robot.docs d on d.id = c.doc_id
-    where d.enabled and d.ready
-  ), n as (select count(*)::float8 as n from live),
-  hit as (select l.id, t.tok from live l cross join lateral unnest(l.tokens) t(tok) where l.tokens operator(pg_catalog.&&) q and t.tok = any(q)),
-  w as (select tok, ln(1 + n.n / count(*)) as w from hit, n group by tok, n.n),
-  best as (select ln(1 + n.n) * cardinality(q) as top from n),
-  s as (select hit.id, sum(w.w) as score from hit join w using (tok) group by hit.id)
-  select l.id, l.title, l.page, l.body, s.score / nullif(best.top, 0)
-  from s join live l using (id), best
-  where not (l.id = any(skip))
-  order by s.score desc, l.id limit k
+  with n as (
+    select count(*)::float8 as n from robot.chunks c join robot.docs d on d.id = c.doc_id where d.enabled and d.ready
+  ), hit as (
+    select c.id, t.tok from (select distinct unnest(q) as tok) t
+    join robot.chunks c on c.tokens operator(pg_catalog.@>) array[t.tok]
+    join robot.docs d on d.id = c.doc_id where d.enabled and d.ready
+  ), w as (select tok, ln(1 + n.n / count(*)) as w from hit, n group by tok, n.n),
+  s as (select hit.id, sum(w.w) as score from hit join w using (tok) group by hit.id),
+  best as (select s.id, s.score from s where not (s.id = any(skip)) order by s.score desc, s.id limit k)
+  select c.id, d.title, c.page, c.body, best.score / nullif(ln(1 + n.n) * cardinality(q), 0)
+  from best join robot.chunks c on c.id = best.id join robot.docs d on d.id = c.doc_id, n
+  order by best.score desc, c.id
 $$;
 
 do $$ begin
