@@ -9,7 +9,8 @@ const { nativeLevel } = JSON.parse(readFileSync('package.json', 'utf8'));
 rmSync('site', { recursive: true, force: true });
 mkdirSync('site');
 const zip = `bundle-${version}.zip`;
-execFileSync('zip', ['-qr', `../site/${zip}`, '.'], { cwd: 'dist' });
+// หลังบ้านใช้ผ่านเว็บ ไม่ต้องอยู่ในแอป
+execFileSync('zip', ['-qr', `../site/${zip}`, '.', '-x', 'admin.html', 'assets/admin*', 'assets/pdf*'], { cwd: 'dist' });
 cpSync('dist', 'site', { recursive: true });
 const checksum = createHash('sha256').update(readFileSync(`site/${zip}`)).digest('hex');
 writeFileSync('site/latest.json', JSON.stringify({ version, native: nativeLevel, url: zip, checksum }));

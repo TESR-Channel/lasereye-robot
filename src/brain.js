@@ -64,8 +64,22 @@ async function askAI(text) {
   return { say: String(r.say).slice(0, 400), mood: r.mood || 'normal' };
 }
 
+/** สมองบนเซิร์ฟเวอร์: ask(text) คืน {say, mood}; ส่ง null เพื่อกลับไปใช้แบบง่าย */
+let cloud = null;
+export function useCloud(ask) { cloud = ask; }
+
 export async function think(text) {
   const t = text.trim();
+  if (cloud) {
+    if (t.length < 20 && /^(ไป)?นอน(ได้|เถอะ|นะ)|^หลับ|ฝันดี|ราตรีสวัสดิ์/.test(t)) return answerByRule('ฝันดี');
+    try { return await cloud(t); } catch (e) {
+      console.warn('cloud', e);
+      if (e.code === 'pair') return { say: 'แท็บเล็ตนี้ถูกยกเลิกการจับคู่แล้วครับ ใส่รหัสใหม่ในหน้าตั้งค่าได้เลย', mood: 'sad' };
+      if (e.code === 'limit') return { say: 'วันนี้ผมคุยครบโควตาแล้วครับ เจอกันพรุ่งนี้นะ', mood: 'sleepy' };
+      const r = answerByRule(t);
+      return r.mood === 'thinking' ? { say: 'ตอนนี้ผมต่อสมองหลักไม่ได้ครับ ลองใหม่อีกครู่นะครับ', mood: 'sad' } : r;
+    }
+  }
   const rule = answerByRule(t);
   if (!ai || rule.sleep) return rule;
   try { return await askAI(t); } catch (e) { console.warn('ai', e); if (e?.code === 'not_granted') ai = null; return rule; }

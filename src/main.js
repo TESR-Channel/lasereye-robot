@@ -3,7 +3,8 @@ import '@fontsource/chakra-petch/700.css';
 import { Capacitor } from '@capacitor/core';
 import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
-import { think, greeting, useAI } from './brain.js';
+import { think, greeting, useAI, useCloud } from './brain.js';
+import { ask, pair, paired, unpair } from './cloud.js';
 import { askMic, listen, stopListening, speak, setDepth } from './speech.js';
 import { unlockAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
@@ -48,7 +49,9 @@ async function answer(text) {
   showHeard(text); $('reply').className = '';
   face.show('thinking', 60);
   await new Promise(r => setTimeout(r, 450));
+  const wait = setTimeout(() => bubble('กำลังหาคำตอบ…', 60000), 3500);
   const r = await think(text);
+  clearTimeout(wait);
   await say(r.say, r.mood);
   if (r.sleep) { asleep = true; face.setBase('sleepy'); }
 }
@@ -161,6 +164,20 @@ document.addEventListener('visibilitychange', () => {
 let lock;
 const stayOn = async () => { try { if (!document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับ */ } };
 document.addEventListener('visibilitychange', stayOn); stayOn();
+
+function showBrain(name) {
+  const on = paired();
+  useCloud(on ? ask : null);
+  $('brainInfo').textContent = on ? `ต่อกับหลังบ้านแล้ว${name ? ` (${name})` : ''}` : 'แบบง่าย ตอบจากกฎที่ตั้งไว้';
+  $('pair').hidden = on; $('unpair').hidden = !on;
+}
+$('pair').onsubmit = async e => {
+  e.preventDefault();
+  $('brainInfo').textContent = 'กำลังจับคู่…';
+  try { showBrain(await pair($('code').value)); $('code').value = ''; } catch (err) { $('brainInfo').textContent = err.message; }
+};
+$('unpair').onclick = () => { unpair(); showBrain(); };
+showBrain();
 
 markHealthy();
 checkUpdate(() => !awake).then(t => { $('updInfo').textContent = t; });
