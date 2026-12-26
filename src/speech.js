@@ -47,12 +47,14 @@ async function hearOnce(onPartial) {
 export function stopListening() { if (native) Ear.stop().catch(() => {}); else active?.stop(); }
 
 /** พูดจนจบ คืน false ถ้าเครื่องไม่มีเสียงไทย (ยังขยับปากตามความยาวข้อความ) */
-export async function speak(text) {
-  const silent = () => new Promise(r => setTimeout(() => r(false), 700 + text.length * 65));
+export async function speak(text, mouth) {
+  const silent = () => { mouth.start(); return new Promise(r => setTimeout(() => r(false), 500 + mouth.length * 1000)); };
   try {
     if (native) {
-      await Mouth.speak({ text, lang: 'th-TH', rate: 1.05, pitch: .8 });
-      return true;
+      const words = await Mouth.addListener('onRangeStart', e => mouth.sync(e.start));
+      const begin = setTimeout(mouth.start, 350); // บางเครื่องไม่ส่งสัญญาณคำ
+      try { await Mouth.speak({ text, lang: 'th-TH', rate: 1.05, pitch: .8 }); return true; }
+      finally { clearTimeout(begin); words.remove(); }
     }
     if (!globalThis.speechSynthesis) return silent();
     const voices = await new Promise(r => {
@@ -68,6 +70,7 @@ export async function speak(text) {
       u.voice = voice; u.lang = 'th-TH'; u.pitch = .8; u.rate = 1.05;
       const end = v => { clearTimeout(t); r(v); };
       const t = setTimeout(() => { speechSynthesis.cancel(); end(false); }, 4000 + text.length * 160);
+      u.onstart = () => mouth.start(); u.onboundary = e => mouth.sync(e.charIndex);
       u.onend = () => end(true); u.onerror = () => end(false);
       speechSynthesis.speak(u);
     });

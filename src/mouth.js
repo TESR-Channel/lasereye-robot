@@ -1,0 +1,70 @@
+// แปลงข้อความเป็นจังหวะปาก: แต่ละพยางค์อ้ากว้างหรือห่อตามสระ และหุบก่อนเสียง ม บ ป พ
+// Android และเบราว์เซอร์ไม่ให้คลื่นเสียงที่กำลังพูดมาใช้ จึงคำนวณจากข้อความแล้วปรับจังหวะทุกครั้งที่ระบบบอกว่าถึงคำไหน
+const SHAPES = [ // [สระ, อ้า, กว้าง]
+  [/[าะัำ]|a/i, 1, .55], [/[ไใ]/, .9, .75], [/แ/, .85, 1], [/โ|o/i, .65, .1], [/[ุู]|u/i, .35, 0],
+  [/[ิี]|i|y/i, .35, 1], [/[ึื]/, .35, .8], [/เ|e/i, .55, .9],
+];
+const LEAD = 'เแโใไ', AFTER = /[ะาำิีึืุูั]/, SYL = .185, PAUSE = .2;
+const words = globalThis.Intl?.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+
+function split(word) { // ตัดคำเป็นพยางค์แบบประมาณ
+  if (/^\d+$/.test(word)) return [...word];
+  if (!/[ก-ฮ]/.test(word)) return word.match(/[^aeiouy]*[aeiouy]+[^aeiouy]*/gi) || [word];
+  const out = [];
+  let cur = '', vowel = false;
+  for (const c of word) {
+    const lead = LEAD.includes(c), after = AFTER.test(c);
+    if (cur && (lead || (after && vowel && !LEAD.includes(cur[0])))) {
+      // พยัญชนะตัวสุดท้ายก่อนสระใหม่เป็นของพยางค์ถัดไป
+      const m = after && cur.length > 1 ? cur.match(/^(.*?)([ก-ฮ][่-๋]?)$/) : null;
+      out.push(m ? m[1] : cur); cur = m ? m[2] : ''; vowel = false;
+    }
+    cur += c; if (lead || after) vowel = true;
+  }
+  if (cur) out.push(cur);
+  // คำไม่มีรูปสระ เช่น ถนน: ราว 2 พยัญชนะต่อพยางค์
+  return out.flatMap(p => { const n = (p.match(/[ก-ฮ]/g) || []).length; return AFTER.test(p) || LEAD.includes(p[0]) || n < 4 ? [p] : p.match(/.{1,2}/g); });
+}
+
+export function buildTrack(text) {
+  const list = [];
+  let t = 0;
+  const parts = words ? [...words.segment(text)].map(s => [s.segment, s.index]) : [...text.matchAll(/\s+|\S+/g)].map(m => [m[0], m.index]);
+  for (const [word, index] of parts) {
+    if (!/[\p{L}\p{N}]/u.test(word)) { t += /[,.!?…]/.test(word) ? PAUSE * 1.5 : /\s/.test(word) ? PAUSE : 0; continue; }
+    let at = index;
+    for (const syl of split(word)) {
+      const [, open, wide] = SHAPES.find(([re]) => re.test(syl)) || [0, .7, .35];
+      list.push({ t, d: SYL, at, open, wide, shut: /^[เแโใไ]?[มบปพผภ]|^[mbp]/i.test(syl) });
+      t += SYL; at += syl.length;
+    }
+  }
+  return { list, length: t };
+}
+
+/** นาฬิกาปากของหนึ่งประโยค */
+export function createMouth(text, now = () => performance.now() / 1000) {
+  const { list, length } = buildTrack(text);
+  let origin = now(), from = 0, rate = 1, started = false;
+  const pos = () => started ? from + (now() - origin) * rate : -1;
+  return {
+    length,
+    start() { if (!started) { started = true; origin = now(); from = 0; } },
+    /** ระบบเสียงบอกว่ากำลังอ่านตัวอักษรที่ index */
+    sync(index) {
+      const s = list.findLast(x => x.at <= index);
+      if (!s) return;
+      const here = pos(), dt = now() - origin;
+      if (started && dt > .12) rate = Math.max(.6, Math.min(1.7, rate * .6 + (s.t - from) / dt * .4));
+      if (started && s.t < here - 1.5) return; // สัญญาณหลงมา
+      started = true; from = s.t; origin = now();
+    },
+    shape() {
+      const p = pos(), s = p < 0 || p > length + .1 ? null : list.findLast(x => x.t <= p);
+      if (!s || p > s.t + s.d) return { open: 0, wide: .4, beat: 0 };
+      const u = (p - s.t) / s.d, attack = s.shut ? Math.max(0, (u - .22) / .3) : .35 + u / .35;
+      const env = Math.min(1, attack) * (u > .6 ? 1 - (u - .6) * 1.5 : 1);
+      return { open: s.open * env, wide: s.wide, beat: s.open * (1 - u) };
+    },
+  };
+}

@@ -2,6 +2,7 @@ import '@fontsource/chakra-petch/600.css';
 import '@fontsource/chakra-petch/700.css';
 import { Capacitor } from '@capacitor/core';
 import { createFace } from './face.js';
+import { createMouth } from './mouth.js';
 import { think, greeting, useAI } from './brain.js';
 import { askMic, listen, stopListening, speak } from './speech.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
@@ -32,9 +33,10 @@ $('heard').onclick = () => {
 async function say(text, mood = 'happy') {
   busy = true;
   bubble(text, 60000);
-  face.show(mood, 60); face.talk(true);
-  await speak(text);
-  face.talk(false); face.show(mood, 1.2);
+  const mouth = createMouth(text);
+  face.show(mood, 60); face.talk(mouth.shape);
+  await speak(text, mouth);
+  face.talk(null); face.show(mood, 1.2);
   bubble(text, 6000);
   busy = false;
 }
