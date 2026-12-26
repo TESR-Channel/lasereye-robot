@@ -53,6 +53,11 @@ $('call').checked = true;
 // หน้าตัวอย่างบน claude.ai ไม่มีตัวรอฟังชื่อ และในแอป Claude บนมือถือเปิดไมค์ไม่ได้เลย จึงชวนไปหน้าเว็บจริง
 const preview = !!globalThis.claude?.use;
 $('realSite').hidden = !preview; $('callHint').hidden = preview;
+// iPhone ที่เปิดจากไอคอนแบบ "เว็บแอป" มักแปลงเสียงเป็นข้อความไม่ได้ (WebKit bug 225298) จึงให้ทางลัดไปเปิดใน Safari
+if (!preview && navigator.standalone) {
+  $('realSite').hidden = false; $('realSite').removeAttribute('target');
+  $('realSite').href = `x-safari-${location.href}`; $('realSite').textContent = 'ถ้าหุ่นยนต์ไม่ได้ยิน แตะเพื่อเปิดใน Safari';
+}
 try { const v = localStorage.getItem('call'); if (v) $('call').checked = v === '1'; } catch { /* ใช้ค่าเริ่มต้น */ }
 $('call').onchange = () => {
   if ($('call').checked) { ear.unlock(); ear.retry(); }
