@@ -43,3 +43,9 @@ test('แยกหน้า PDF ที่ต้องอ่านจากภา
   assert.ok(!looksBroken('วัดภูมินทร์เปิดทุกวัน ตั้งแต่ 6 โมงเช้าถึง 6 โมงเย็น'));
 });
 test('แบ่งส่งเป็นรอบ', () => { const b = batches([{ page: 1, text: 'x'.repeat(130) }, { page: 2, text: 'y' }], 60); assert.equal(b.flat().map(p => p.text).join('').length, 131); });
+test('ข้อความอ่านออกเสียงไม่หลุดเป็นคำสั่ง', async () => {
+  const { ssml } = await import('../supabase/functions/robot/ssml.js');
+  const s = ssml('TESR <break/> & "ดี"\u0001', 2);
+  assert.ok(s.includes('ที อี เอส อาร์') && s.includes('&#60;break/&#62; &#38; &#34;ดี&#34;<') && s.includes('pitch="-15%"'));
+  assert.ok(ssml('ก', 'x').includes('pitch="-8%"'));
+});

@@ -8,9 +8,31 @@ import { playSpeech } from './player.js';
 const RobotVoice = registerPlugin('RobotVoice'); // มีในแอปที่ติดตั้งตั้งแต่เวอร์ชัน 3
 const native = Capacitor.isNativePlatform();
 // เสียงไทยในเครื่องส่วนใหญ่เป็นผู้หญิง จึงลดระดับเสียง (pitch) และขยายช่องเสียง (size) ให้เป็นผู้ชาย
-const DEEP = [{ pitch: .8, size: .9, plain: .7 }, { pitch: .72, size: .85, plain: .5 }, { pitch: .62, size: .8, plain: .3 }];
+const DEEP = [{ pitch: .72, size: .85, plain: .5 }, { pitch: .62, size: .78, plain: .35 }, { pitch: .54, size: .73, plain: .2 }];
 let deep = DEEP[1];
 export function setDepth(i) { deep = DEEP[i] || DEEP[1]; }
+
+// เสียงผู้ชายจริงจากเซิร์ฟเวอร์ ถ้าใช้ไม่ได้ก็กลับไปใช้เสียงในเครื่อง แล้วค่อยลองใหม่ทีหลัง
+let cloud = null, cloudRest = 0, source = '';
+const kept = new Map();
+export function useVoice(fn) { cloud = fn; cloudRest = 0; kept.clear(); }
+/** 'cloud' หรือ 'device': ครั้งล่าสุดใช้เสียงจากไหน */
+export const voiceSource = () => source;
+async function speakCloud(text, mouth) {
+  if (!cloud || Date.now() < cloudRest) return false;
+  try {
+    const level = DEEP.indexOf(deep), id = `${level} ${text}`;
+    const data = kept.get(id) || await cloud(text, level);
+    if (kept.size > 20) kept.delete(kept.keys().next().value);
+    kept.set(id, data);
+    await playSpeech(data.slice(0), mouth);
+    return true;
+  } catch (e) {
+    console.warn('cloud voice', e);
+    cloudRest = Date.now() + (e.code === 'voice' || e.code === 'voice-limit' ? 600000 : 30000);
+    return false;
+  }
+}
 const MALE = /(^|[^e])male|niwat|smtm/i;
 const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 let active, hearing = Promise.resolve();
@@ -27,25 +49,28 @@ export async function askMic() {
   return !!WebEar;
 }
 
-/** ฟังหนึ่งประโยค คืนข้อความ หรือ '' ถ้าไม่ได้ยินอะไร; โยน error เมื่อใช้ไมค์ไม่ได้ */
-export async function listen(onPartial = () => {}) {
+/** ฟังหนึ่งประโยค คืนข้อความ หรือ '' ถ้าไม่ได้ยินอะไร; โยน error เมื่อใช้ไมค์ไม่ได้
+ *  onSignal('open') ไมค์พร้อม, 'voice' ได้ยินเสียงคน, 'end' พูดจบแล้ว */
+export async function listen(onPartial = () => {}, onSignal = () => {}) {
   // บางเครื่องเงียบหายไปเลยถ้าไม่ได้ยินเสียง จึงตัดจบเองที่ 15 วินาที
   let t;
   const limit = new Promise(r => { t = setTimeout(() => { stopListening(); r(''); }, 15000); });
   session('play-and-record');
-  const turn = hearOnce(onPartial);
+  const turn = hearOnce(onPartial, onSignal);
   hearing = turn.catch(() => {});
   try { return await Promise.race([turn, limit]); } finally { clearTimeout(t); }
 }
-async function hearOnce(onPartial) {
+async function hearOnce(onPartial, onSignal) {
   if (native) {
+    const note = await Ear.addListener('listeningState', e => onSignal(e.status === 'started' ? 'voice' : 'end'));
+    onSignal('open');
     try {
       const { matches } = await Ear.start({ language: 'th-TH', maxResults: 1, partialResults: false, popup: false });
       return matches?.[0] || '';
     } catch (e) {
       if (/no match|no speech|busy|client side|understand/i.test(e.message)) return '';
       throw e;
-    }
+    } finally { note.remove(); }
   }
   if (!WebEar) throw new Error('unsupported');
   return new Promise((ok, no) => {
@@ -53,7 +78,8 @@ async function hearOnce(onPartial) {
     active = new WebEar();
     active.lang = 'th-TH';
     active.interimResults = true;
-    active.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(''); onPartial(heard); };
+    active.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(''); onSignal('voice'); onPartial(heard); };
+    active.onaudiostart = () => onSignal('open'); active.onspeechstart = () => onSignal('voice'); active.onspeechend = () => onSignal('end');
     active.onerror = e => { if (!/no-speech|aborted/.test(e.error)) bad = new Error(e.error); };
     active.onend = () => bad ? no(bad) : ok(heard);
     active.start();
@@ -143,6 +169,8 @@ export async function speak(text, mouth, startLimit = 3500) {
   await Promise.race([hearing, wait(900)]); // รอให้ไมค์ปิดสนิทก่อน
   session('playback');
   let how;
+  if (await speakCloud(text, mouth)) { source = 'cloud'; return 'ok'; }
+  source = 'device';
   try { how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
   catch (e) { console.warn('voice', e); how = 'silent'; }
   if (how !== 'ok') { mouth.start(); await wait(Math.min(6000, 500 + mouth.length * 1000)); }

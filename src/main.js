@@ -4,9 +4,9 @@ import { Capacitor } from '@capacitor/core';
 import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
 import { think, greeting, useAI, useCloud } from './brain.js';
-import { ask, pair, paired, unpair } from './cloud.js';
-import { askMic, listen, stopListening, speak, setDepth, unlockVoice } from './speech.js';
-import { unlockAudio } from './player.js';
+import { ask, pair, paired, unpair, voice } from './cloud.js';
+import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource } from './speech.js';
+import { chime, unlockAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { createEar } from './ear.js';
 import { CALL } from './wake-words.js';
@@ -39,24 +39,26 @@ const ear = createEar(() => {
   if (busy || listening) return;
   quiet = 0; asleep = false; face.setBase('normal'); face.show('surprised', .6);
   bubble('ครับ ว่ามาเลย', 5000);
-  hear();
+  if (!native) chime(); // Android มีเสียงบอกของตัวเองแล้ว
+  hear(true);
 }, state => {
   $('callHint').classList.toggle('on', state === 'on');
   $('callInfo').textContent = {
     on: 'กำลังรอฟัง', loading: 'กำลังเตรียม…', off: '', failed: 'เครื่องนี้ยังใช้ไม่ได้',
     denied: native ? 'ต้องติดตั้งแอปตัวใหม่อีกครั้งเดียวก่อน' : 'ยังไม่ได้อนุญาตให้ใช้ไมค์',
   }[state];
-});
+}, level => { if (level > .25) face.hear(level); });
 $('callName').textContent = CALL; $('callHint').querySelector('b').textContent = CALL;
-// iPhone มีปัญหาเมื่อเปิดไมค์สลับกับตัวถอดเสียง จึงให้เปิดเองในตั้งค่า
-const iphone = !native && (/iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
-$('call').checked = !iphone;
+$('call').checked = true;
+// หน้าตัวอย่างบน claude.ai ไม่มีตัวรอฟังชื่อ และในแอป Claude บนมือถือเปิดไมค์ไม่ได้เลย จึงชวนไปหน้าเว็บจริง
+const preview = !!globalThis.claude?.use;
+$('realSite').hidden = !preview; $('callHint').hidden = preview;
 try { const v = localStorage.getItem('call'); if (v) $('call').checked = v === '1'; } catch { /* ใช้ค่าเริ่มต้น */ }
 $('call').onchange = () => {
   if ($('call').checked) { ear.unlock(); ear.retry(); }
   try { localStorage.setItem('call', $('call').checked ? '1' : '0'); } catch { /* ไม่จำก็ได้ */ }
 };
-const tuneEar = () => ear.set(awake && canHear && !busy && !listening && !document.hidden && !$('settings').open && $('call').checked);
+const tuneEar = () => ear.set(!preview && awake && canHear && !busy && !listening && !document.hidden && !$('settings').open && $('call').checked);
 setInterval(tuneEar, 300);
 
 let lastSaid = '';
@@ -69,7 +71,7 @@ async function say(text, mood = 'happy') {
   const how = await speak(text, mouth);
   face.talk(null); face.show(mood, 1.2);
   bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
-  $('voiceInfo').textContent = { ok: 'ปกติ', silent: 'เสียงไม่ออกในครั้งล่าสุด', 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
+  $('voiceInfo').textContent = { ok: voiceSource() === 'cloud' ? 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์' : 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: 'เสียงไม่ออกในครั้งล่าสุด', 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
 }
 
@@ -90,27 +92,36 @@ async function answer(text) {
 }
 
 function endHear() {
-  listening = false; $('talk').classList.remove('on'); $('talkText').textContent = 'กดแล้วพูด';
+  listening = false; clearInterval(hearPulse); $('talk').classList.remove('on'); $('talkText').textContent = 'กดแล้วพูด';
 }
 function cancelHear() { if (listening) { hearTurn++; endHear(); stopListening(); face.show('normal', .1); } }
-async function hear() {
+// ไมค์ของตัวถอดเสียงบอกแค่ว่ามีคนพูด ไม่บอกความดัง จึงให้หน้าขยับเป็นจังหวะตลอดที่ได้ยิน
+let hearPulse;
+function hearSignal(s) {
+  clearInterval(hearPulse);
+  if (s === 'voice') { const beat = () => face.hear(.45 + Math.random() * .5); beat(); hearPulse = setInterval(beat, 130); }
+  $('talkText').textContent = { open: 'พูดได้เลย', voice: 'ได้ยินแล้ว…', end: 'กำลังถอดเสียง…' }[s];
+}
+async function hear(asked = false) {
   if (busy || listening || !canHear || document.hidden || $('settings').open) return;
   const turn = ++hearTurn;
   listening = true; face.show('listening', 30);
-  $('talk').classList.add('on'); $('talkText').textContent = 'กำลังฟัง…';
+  $('talk').classList.add('on'); $('talkText').textContent = 'กำลังเปิดไมค์…';
   let text = '';
   await ear.close();
   if (turn !== hearTurn) return;
-  try { text = await listen(t => { if (turn === hearTurn) showHeard(t, false); }); }
+  try { text = await listen(t => { if (turn === hearTurn) showHeard(t, false); }, s => { if (turn === hearTurn) hearSignal(s); }); }
   catch (e) {
     console.warn('listen', e);
-    if (/permission|not-allowed|service-not-allowed|unsupported|audio-capture/i.test(e.message)) { canHear = false; $('talk').hidden = true; bubble('ใช้ไมค์ไม่ได้ พิมพ์คุยกันแทนได้นะ'); }
+    if (/permission|not-allowed|service-not-allowed|unsupported|audio-capture/i.test(e.message)) { canHear = false; $('talk').hidden = true; bubble(preview ? 'หน้าตัวอย่างนี้เปิดไมค์ไม่ได้ พิมพ์คุย หรือเปิดหน้าเว็บจริงด้านล่างนะ' : 'ใช้ไมค์ไม่ได้ พิมพ์คุยกันแทนได้นะ', 12000); asked = false; }
     else { quiet = 9; bubble('ฟังไม่ได้ตอนนี้ เช็กอินเทอร์เน็ตแล้วแตะปุ่มอีกครั้งนะ'); }
   }
   if (turn !== hearTurn) return; // มีคนพิมพ์แทรกไปแล้ว
   endHear();
   face.show('normal', .1);
-  if (text) await answer(text); else quiet++;
+  if (text) return answer(text);
+  quiet++;
+  if (asked && quiet < 9) bubble('ผมไม่ได้ยินคำพูด ลองอีกครั้งนะครับ');
 }
 
 function onFace(f) {
@@ -147,7 +158,7 @@ $('wake').onclick = async () => {
   lastGreet = performance.now();
   await say(seen ? 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย มีอะไรคุยกับผมได้เลย' : 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย พูดหรือพิมพ์คุยกับผมได้เลย');
 };
-$('talk').onclick = () => { quiet = 0; if (listening) stopListening(); else { asleep = false; face.setBase('normal'); hear(); } };
+$('talk').onclick = () => { quiet = 0; if (listening) stopListening(); else { asleep = false; face.setBase('normal'); hear(true); } };
 $('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (busy || !t.trim()) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
 $('text').onfocus = cancelHear;
 
@@ -202,7 +213,7 @@ document.addEventListener('visibilitychange', stayOn); stayOn();
 
 function showBrain(name) {
   const on = paired();
-  useCloud(on ? ask : null);
+  useCloud(on ? ask : null); useVoice(on ? voice : null);
   $('brainInfo').textContent = on ? `ต่อกับหลังบ้านแล้ว${name ? ` (${name})` : ''}` : 'แบบง่าย ตอบจากกฎที่ตั้งไว้';
   $('pair').hidden = on; $('unpair').hidden = !on;
 }

@@ -29,3 +29,11 @@ test('ข้อความยาวแบ่งเป็นท่อนโด�
   assert.equal(await speak(long, mouth(), 40), 'ok');
   assert.ok(said.length > 2); assert.equal(said.join(''), long);
 });
+test('เสียงจากเซิร์ฟเวอร์ใช้ไม่ได้ ต้องกลับมาใช้เสียงในเครื่องและไม่ถามซ้ำทุกประโยค', async () => {
+  const { useVoice, voiceSource } = await import('../src/speech.js');
+  let asked = 0; said.length = 0; script = [];
+  useVoice(async () => { asked++; throw Object.assign(new Error('x'), { code: 'voice' }); });
+  assert.equal(await speak('หนึ่ง', mouth(), 40), 'ok'); assert.equal(await speak('สอง', mouth(), 40), 'ok');
+  assert.equal(asked, 1); assert.deepEqual(said, ['หนึ่ง', 'สอง']); assert.equal(voiceSource(), 'device');
+  useVoice(null);
+});

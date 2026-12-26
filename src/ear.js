@@ -3,8 +3,8 @@ import { KEYWORDS } from './wake-words.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-/** onCall() ถูกเรียกเมื่อได้ยินชื่อ, onState(s) บอก 'off' | 'loading' | 'on' | 'denied' | 'failed' */
-export function createEar(onCall, onState = () => {}) {
+/** onCall() ถูกเรียกเมื่อได้ยินชื่อ, onLevel(0..1) ความดังที่ไมค์รับได้, onState(s) บอก 'off' | 'loading' | 'on' | 'denied' | 'failed' */
+export function createEar(onCall, onState = () => {}, onLevel = () => {}) {
   let ctx, worker, ready, mic, want = false, busy = null, state = 'off', blocked = false;
   const set = s => { if (s !== state) { state = s; onState(s); } };
 
@@ -48,7 +48,11 @@ export function createEar(onCall, onState = () => {}) {
       const source = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'tap', { numberOfOutputs: 0 });
       mic = { stream, source, node };
       worker.postMessage({ fresh: true });
-      node.port.onmessage = ({ data }) => worker.postMessage({ rate: ctx.sampleRate, sound: data }, [data.buffer]);
+      node.port.onmessage = ({ data }) => {
+        let sum = 0; for (const v of data) sum += v * v;
+        onLevel(Math.max(0, Math.min(1, (10 * Math.log10(sum / data.length + 1e-9) + 48) / 32)));
+        worker.postMessage({ rate: ctx.sampleRate, sound: data }, [data.buffer]);
+      };
       source.connect(node);
       stream.getTracks()[0].onended = () => { release(); set('off'); }; // แอปอื่นแย่งไมค์ไป
       if (want) set('on'); else release();

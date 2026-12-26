@@ -5,6 +5,16 @@ const within = (p, ms, why) => { let t; return Promise.race([p, new Promise((_, 
 /** ต้องเรียกตอนผู้ใช้กดปุ่มครั้งแรก เบราว์เซอร์จึงยอมให้เล่นเสียง */
 export function unlockAudio() { try { ctx ||= new AudioContext(); ctx.resume().catch(() => {}); } catch { /* ไม่มีเสียงก็ยังคุยด้วยข้อความได้ */ } }
 
+/** เสียงติ๊งสั้นๆ บอกว่าได้ยินชื่อแล้ว */
+export function chime() {
+  if (ctx?.state !== 'running') return;
+  for (const [f, at] of [[880, 0], [1320, .09]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at;
+    o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + .14);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .15);
+  }
+}
+
 // ไมค์เพิ่งใช้เสร็จ ระบบเสียงอาจถูกพักไว้ ต้องรอให้กลับมาจริงก่อนเล่น ไม่อย่างนั้นปากขยับแต่ไม่มีเสียง
 async function running() {
   for (let i = 0; i < 2; i++) {

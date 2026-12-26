@@ -4,6 +4,7 @@ import { Oops } from './db.ts';
 import { customer, device, enter, isAdmin, login, pair } from './auth.ts';
 import { admin, my } from './admin.ts';
 import { talk } from './brain.ts';
+import { voice } from './voice.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST' };
 const send = (status: number, data: unknown) => Response.json(data ?? {}, { status, headers: cors });
@@ -22,6 +23,10 @@ Deno.serve(async req => {
       const d = await device(token);
       if (!d) throw new Oops(401, 'pair', 'แท็บเล็ตนี้ยังไม่ได้จับคู่');
       return send(200, await talk(d.robot, d.owner, body));
+    }
+    if (path === 'voice') {
+      if (!await device(token)) throw new Oops(401, 'pair', 'แท็บเล็ตนี้ยังไม่ได้จับคู่');
+      return new Response(await voice(body), { headers: { ...cors, 'Content-Type': 'audio/mpeg' } });
     }
     if (path.startsWith('admin/')) {
       if (!await isAdmin(token)) throw new Oops(401, 'login', 'เข้าสู่ระบบก่อน');

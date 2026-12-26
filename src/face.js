@@ -49,6 +49,7 @@ export function createFace(canvas) {
   const s = { nod: 0, x: 0, y: 0, vx: 0, vy: 0, open: 0, ...MOODS.sleepy, bg: [...MOODS.sleepy.bg], laser: [...MOODS.sleepy.laser] };
   const bars = Array(11).fill(0);
   let beam = 0, beamV = 0, sweepAt = 0, sweep = 0;
+  let heard = 0, hearing = 0;
   let act = null, nextAct = 3, lastAct = '', pulse = 0, breathe = 0;
 
   function resize() {
@@ -122,12 +123,15 @@ export function createFace(canvas) {
     if (dt > 0) beamV += ((to - beam) / dt - beamV) * ease(dt, 14);
     beam = to;
 
+    // ได้ยินเสียงคน: ไฟที่ปากและวงคลื่นขยับตาม แล้วค่อยๆ ลดลงเมื่อเงียบ
+    heard += (hearing - heard) * ease(dt, hearing > heard ? 30 : 7); hearing *= Math.exp(-dt * 5);
+
     const v = talking && voice ? voice() : { open: act?.jaw?.(p) || 0, wide: .4, beat: 0 };
     s.open += (v.open - s.open) * ease(dt, 32);
     wide += (v.wide - wide) * ease(dt, 18); beat += (v.beat - beat) * ease(dt, 10);
     bars.forEach((v, i) => {
       const reach = Math.max(0, 1 - Math.abs(i - 5) / (3 + wide * 5));
-      const to = talking ? s.open * reach * (.45 + .55 * Math.abs(Math.sin(clock * (9 + i * 1.7) + i * 2.1))) : mood === 'listening' && !calm ? .12 + .12 * Math.sin(clock * 5 + i * .7) : breathe * .3 * Math.exp(-(((clock * 5 % 22 - 5 - i) / 1.3) ** 2)); // ไฟวิ่งที่ปากเหมือนไฟสถานะ
+      const to = talking ? s.open * reach * (.45 + .55 * Math.abs(Math.sin(clock * (9 + i * 1.7) + i * 2.1))) : heard > .08 ? heard * Math.max(.15, 1 - Math.abs(i - 5) / 6.5) * (.55 + .45 * Math.abs(Math.sin(clock * (8 + i * 1.3) + i * 1.9))) : mood === 'listening' && !calm ? .12 + .12 * Math.sin(clock * 5 + i * .7) : breathe * .3 * Math.exp(-(((clock * 5 % 22 - 5 - i) / 1.3) ** 2)); // ไฟวิ่งที่ปากเหมือนไฟสถานะ
       bars[i] += (to - v) * ease(dt, 20);
     });
     if (clock > nextBlink) { blinkAt = clock; nextBlink = clock + (Math.random() < .2 ? .3 : 1.8 + Math.random() * 3); }
@@ -210,6 +214,10 @@ export function createFace(canvas) {
     g.translate(cx + s.x * 46 * scale, cy + (s.y * 26 + (calm ? 0 : Math.sin(clock * 1.9) * (9 + breathe * 13) + s.nod + beat * 20)) * scale);
     const size = scale * (1 + (calm ? 0 : pulse * .008));
     g.scale(size, size); g.translate(-CX, -CY);
+    if (!talking && heard > .08) { // วงสว่างรอบหัว = ได้ยินเสียงตอนนี้
+      g.lineWidth = 10 + heard * 46; g.strokeStyle = `rgba(64,232,255,${Math.min(.85, heard * .9)})`;
+      g.beginPath(); g.arc(CX, CY, 800 + heard * 70, 0, 7); g.stroke();
+    }
     if (mood === 'listening') { // วงคลื่น = กำลังรับเสียง
       g.lineWidth = 8;
       for (let i = 0; i < 3; i++) {
@@ -245,6 +253,8 @@ export function createFace(canvas) {
     setPadding(top, bottom) { pad = { top, bottom }; fit(); },
     /** shape() คืน {open, wide, beat} ของปากขณะพูด; ส่ง null เมื่อพูดจบ */
     talk(shape) { voice = shape; talking = !!shape; },
+    /** ความดังของเสียงคนที่ไมค์ได้ยิน 0..1 */
+    hear(level) { hearing = Math.max(hearing, level); },
     blink() { blinkAt = clock; },
   };
 }

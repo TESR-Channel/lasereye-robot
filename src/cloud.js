@@ -13,6 +13,9 @@ export async function pair(code) {
 }
 export function unpair() { token = ''; chat = null; box.set('robotToken', ''); }
 
+/** เสียงพูดผู้ชายไทยจากเซิร์ฟเวอร์ คืนไฟล์ mp3 */
+export const voice = (text, deep) => post('voice', { text, deep }, token, 7000, true);
+
 async function run(q) {
   try {
     if (Capacitor.isNativePlatform()) {

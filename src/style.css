@@ -23,6 +23,7 @@ button:active{transform:scale(.96)}
 #callHint::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:#40e8ff}
 @media(prefers-reduced-motion:no-preference){#callHint.on::before{animation:live 2s ease-in-out infinite}}
 @keyframes live{50%{opacity:.25}}
+#realSite{flex-basis:100%;text-align:center;color:var(--gold);font-size:17px;padding:10px 0}
 #talk.on{background:#40e8ff}
 #typed{display:flex;gap:8px;flex:0 1 380px;min-width:0}
 #typed input{flex:1;min-width:0;min-height:48px;padding:0 18px;border:0;border-radius:24px;background:#0b0b0dcc;color:var(--text);user-select:text;-webkit-user-select:text}
