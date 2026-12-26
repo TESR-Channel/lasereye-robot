@@ -4,6 +4,7 @@ import { SpeechRecognition as Ear } from '@capacitor-community/speech-recognitio
 import { TextToSpeech as Mouth } from '@capacitor-community/text-to-speech';
 
 import { playSpeech } from './player.js';
+import { loadVoice, makeSpeech } from './voice/client.js';
 
 const RobotVoice = registerPlugin('RobotVoice'); // มีในแอปที่ติดตั้งตั้งแต่เวอร์ชัน 3
 const native = Capacitor.isNativePlatform();
@@ -16,7 +17,7 @@ export function setDepth(i) { deep = DEEP[i] || DEEP[1]; }
 let cloud = null, cloudRest = 0, source = '';
 const kept = new Map();
 export function useVoice(fn) { cloud = fn; cloudRest = 0; kept.clear(); }
-/** 'cloud' หรือ 'device': ครั้งล่าสุดใช้เสียงจากไหน */
+/** 'cloud', 'own' หรือ 'device': ครั้งล่าสุดใช้เสียงจากไหน */
 export const voiceSource = () => source;
 async function speakCloud(text, mouth) {
   if (!cloud || Date.now() < cloudRest) return false;
@@ -32,6 +33,15 @@ async function speakCloud(text, mouth) {
     cloudRest = Date.now() + (e.code === 'voice' || e.code === 'voice-limit' ? 600000 : 30000);
     return false;
   }
+}
+// เสียงผู้ชายที่แอปสร้างเอง ครั้งแรกรอโหลดได้ไม่เกิน 6 วินาที ถ้าไม่ทันใช้เสียงของเครื่องไปก่อน
+export const prepareVoice = () => { loadVoice().catch(e => console.warn('own voice', e)); };
+async function speakOwn(text, mouth) {
+  try {
+    await within(loadVoice(), 6000);
+    await playSpeech(await within(makeSpeech(text), 6000 + text.length * 60), mouth, deep.man, deep.robot);
+    return true;
+  } catch (e) { console.warn('own voice', e); return false; }
 }
 const MALE = /(^|[^e])male|niwat|smtm/i;
 const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -170,6 +180,7 @@ export async function speak(text, mouth, startLimit = 3500) {
   session('playback');
   let how;
   if (await speakCloud(text, mouth)) { source = 'cloud'; return 'ok'; }
+  if (await speakOwn(text, mouth)) { source = 'own'; return 'ok'; }
   source = 'device';
   try { how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
   catch (e) { console.warn('voice', e); how = 'silent'; }

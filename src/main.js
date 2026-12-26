@@ -5,7 +5,7 @@ import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
 import { think, greeting, useAI, useCloud } from './brain.js';
 import { ask, pair, paired, unpair, voice } from './cloud.js';
-import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource } from './speech.js';
+import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource, prepareVoice } from './speech.js';
 import { chime, unlockAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { createEar } from './ear.js';
@@ -71,7 +71,7 @@ async function say(text, mood = 'happy') {
   const how = await speak(text, mouth);
   face.talk(null); face.show(mood, 1.2);
   bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
-  $('voiceInfo').textContent = { ok: voiceSource() === 'cloud' ? 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์' : 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: 'เสียงไม่ออกในครั้งล่าสุด', 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
+  $('voiceInfo').textContent = { ok: { cloud: 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์', own: 'เสียงผู้ชายที่สร้างในเครื่อง' }[voiceSource()] || 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: 'เสียงไม่ออกในครั้งล่าสุด', 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
 }
 
@@ -144,6 +144,7 @@ async function openCamera(start) {
   catch (e) { console.warn('camera', e); camOn = false; present = false; $('cam').classList.remove('on'); $('camInfo').textContent = 'เปิดไม่ได้ ตาจะมองตามนิ้วแทน'; return false; }
 }
 
+prepareVoice();
 $('wake').onclick = async () => {
   if (awake) return;
   awake = true; unlockAudio(); unlockVoice(); ear.unlock();

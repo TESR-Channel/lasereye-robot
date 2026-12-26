@@ -28,9 +28,13 @@ writeFileSync('public/ear/sherpa.js', webPath + engine);
 cpSync(`${sherpa}sherpa-onnx-kws.js`, 'public/ear/sherpa-kws.js');
 cpSync(`${sherpa}sherpa-onnx-wasm-nodejs.wasm`, 'public/ear/sherpa.wasm');
 
+// ตัวคำนวณของเสียงผู้ชายไทย
+for (const ext of ['mjs', 'wasm']) cpSync(`node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.${ext}`, `public/voice/ort.${ext}`);
+
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 export default defineConfig({
   base: './',
+  worker: { format: 'es' },
   build: { target: 'es2022', rollupOptions: { input: ['index.html', 'admin.html', 'my.html'],
     // ตั้งชื่อไฟล์ของหลังบ้านให้ขึ้นต้นด้วย admin จะได้ตัดออกจากชุดอัปเดตของแอปง่าย
     output: { chunkFileNames: c => `assets/${c.moduleIds.some(id => id.includes('/src/admin/')) ? 'admin-shared' : '[name]'}-[hash].js` } } },

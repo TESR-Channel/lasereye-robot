@@ -53,7 +53,9 @@ export function robotVoice(ctx, amount) {
 /** rate ต่ำกว่า 1 ทำให้เสียงทุ้มและใหญ่ขึ้น (และช้าลงตามส่วน); โยน error ถ้าเสียงไม่ออกจริง */
 export async function playSpeech(data, mouth, rate = 1, robot = 0) {
   await running();
-  const audio = await within(ctx.decodeAudioData(data), 5000, 'decode stuck');
+  let audio;
+  if (data instanceof Float32Array) { audio = ctx.createBuffer(1, data.length, 24000); audio.copyToChannel(data, 0); } // คลื่นเสียงจาก src/voice
+  else audio = await within(ctx.decodeAudioData(data), 5000, 'decode stuck');
   const wave = audio.getChannelData(0);
   let sum = 0, n = 0;
   for (let i = 0; i < wave.length; i += 8) if (Math.abs(wave[i]) > .01) { sum += wave[i] ** 2; n++; }

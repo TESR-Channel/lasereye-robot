@@ -4,3 +4,4 @@ site/
 public/vision/vision_wasm_*
 .env*
 public/ear/sherpa*
+public/voice/ort.*
