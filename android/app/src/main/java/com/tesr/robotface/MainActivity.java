@@ -1,5 +1,6 @@
 package com.tesr.robotface;
 
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
@@ -16,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocalNetPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC); // ปุ่มข้างเครื่องปรับเสียงหุ่นยนต์เสมอ
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 

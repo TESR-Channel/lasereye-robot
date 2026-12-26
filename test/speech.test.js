@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const said = [];
+let script = [];
+globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+globalThis.speechSynthesis = {
+  speaking: false, pending: false, getVoices: () => [{ lang: 'th-TH', name: 'Google ไทย' }], cancel() {}, resume() {},
+  speak(u) {
+    const act = script.shift() || 'ok';
+    if (act === 'dead') return; // เบราว์เซอร์เงียบหาย ไม่มีเหตุการณ์ใดๆ
+    setTimeout(() => { u.onstart?.(); said.push(u.text); setTimeout(() => u.onend?.(), 5); }, 5);
+  },
+};
+const { speak } = await import('../src/speech.js');
+const mouth = () => ({ length: 0, start() {}, sync() {}, finish() {}, follow() {} });
+
+test('คุยหลายรอบ เสียงหายบางครั้งต้องลองใหม่เอง', async () => {
+  script = ['ok', 'dead', 'ok', 'ok', 'dead', 'ok'];
+  for (const t of ['หนึ่ง', 'สอง', 'สาม', 'สี่']) assert.equal(await speak(t, mouth(), 40), 'ok');
+  assert.deepEqual(said, ['หนึ่ง', 'สอง', 'สาม', 'สี่']);
+});
+test('ลองแล้วยังเงียบ ต้องบอกว่าไม่มีเสียง', async () => {
+  script = ['dead', 'dead'];
+  assert.equal(await speak('เงียบ', mouth(), 30), 'silent');
+});
+test('ข้อความยาวแบ่งเป็นท่อนโดยไม่ตกหล่น', async () => {
+  said.length = 0; script = [];
+  const long = 'หุ่นยนต์พูดได้ยาวมาก '.repeat(20).trim();
+  assert.equal(await speak(long, mouth(), 40), 'ok');
+  assert.ok(said.length > 2); assert.equal(said.join(''), long);
+});

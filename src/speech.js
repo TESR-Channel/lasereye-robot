@@ -13,7 +13,11 @@ let deep = DEEP[1];
 export function setDepth(i) { deep = DEEP[i] || DEEP[1]; }
 const MALE = /(^|[^e])male|niwat|smtm/i;
 const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-let active;
+let active, hearing = Promise.resolve();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const within = (p, ms) => Promise.race([p, wait(ms).then(() => { throw new Error('timeout'); })]);
+// iPhone ใช้ช่องเสียงร่วมกันระหว่างไมค์กับลำโพง ต้องบอกว่ากำลังจะฟังหรือพูด ไม่อย่างนั้นเสียงพูดเบาหรือหายไป
+const session = type => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* ไม่รองรับ */ } };
 
 export async function askMic() {
   if (native) {
@@ -28,7 +32,10 @@ export async function listen(onPartial = () => {}) {
   // บางเครื่องเงียบหายไปเลยถ้าไม่ได้ยินเสียง จึงตัดจบเองที่ 15 วินาที
   let t;
   const limit = new Promise(r => { t = setTimeout(() => { stopListening(); r(''); }, 15000); });
-  try { return await Promise.race([hearOnce(onPartial), limit]); } finally { clearTimeout(t); }
+  session('play-and-record');
+  const turn = hearOnce(onPartial);
+  hearing = turn.catch(() => {});
+  try { return await Promise.race([turn, limit]); } finally { clearTimeout(t); }
 }
 async function hearOnce(onPartial) {
   if (native) {
@@ -54,41 +61,90 @@ async function hearOnce(onPartial) {
 }
 export function stopListening() { if (native) Ear.stop().catch(() => {}); else active?.stop(); }
 
-/** พูดจนจบ คืน false ถ้าเครื่องไม่มีเสียงไทย (ยังขยับปากตามความยาวข้อความ) */
-export async function speak(text, mouth) {
-  const silent = () => { mouth.start(); return new Promise(r => setTimeout(() => r(false), 500 + mouth.length * 1000)); };
+/** เรียกในจังหวะที่ผู้ใช้กดปุ่ม iPhone จึงยอมให้หุ่นยนต์พูดเองในครั้งต่อๆ ไป */
+export function unlockVoice() {
+  if (native || !globalThis.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0; speechSynthesis.speak(u);
+}
+
+const pieces = (text, max) => { // ประโยคยาวแบ่งเป็นท่อน เพราะ Chrome ตัดเสียงกลางคันเมื่อพูดยาวเกิน 15 วินาที
+  const out = [];
+  let from = 0;
+  while (text.length - from > max) {
+    const cut = text.lastIndexOf(' ', from + max), to = cut > from ? cut + 1 : from + max;
+    out.push([text.slice(from, to), from]); from = to;
+  }
+  return [...out, [text.slice(from), from]];
+};
+
+let current; // ถือไว้ ไม่ให้เบราว์เซอร์ลบทิ้งก่อนพูดจบ
+/** คืน 'done' พูดจบ, 'dead' ไม่เริ่มพูดเลย, 'cut' เริ่มแล้วแต่ค้าง */
+function utter(text, offset, voice, pitch, mouth, startLimit) {
+  return new Promise(r => {
+    const u = current = new SpeechSynthesisUtterance(text);
+    let alive = false, t;
+    const end = v => { clearTimeout(t); u.onstart = u.onboundary = u.onend = u.onerror = null; r(v); };
+    const live = () => {
+      if (alive) return;
+      alive = true; clearTimeout(t);
+      t = setTimeout(() => { speechSynthesis.cancel(); end('cut'); }, 4000 + text.length * 200);
+    };
+    t = setTimeout(() => { speechSynthesis.cancel(); end('dead'); }, startLimit);
+    u.voice = voice; u.lang = 'th-TH'; u.pitch = pitch; u.rate = 1.05; u.volume = 1;
+    u.onstart = () => { live(); mouth.start(); };
+    u.onboundary = e => { live(); mouth.sync(offset + e.charIndex); };
+    u.onend = () => end(alive ? 'done' : 'dead'); u.onerror = () => end(alive ? 'cut' : 'dead');
+    speechSynthesis.resume(); // เผื่อค้างอยู่ในสถานะพัก
+    speechSynthesis.speak(u);
+  });
+}
+
+async function speakWeb(text, mouth, startLimit) {
+  if (!globalThis.speechSynthesis) return 'no-voice';
+  const voices = await new Promise(r => {
+    const v = speechSynthesis.getVoices();
+    if (v.length) return r(v);
+    speechSynthesis.onvoiceschanged = () => r(speechSynthesis.getVoices());
+    setTimeout(() => r(speechSynthesis.getVoices()), 600);
+  });
+  const thai = voices.filter(v => /^th/i.test(v.lang)), man = thai.find(v => MALE.test(v.name)), voice = man || thai[0];
+  if (!voice) return 'no-voice';
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); await wait(120); }
+  for (const [part, offset] of pieces(text, 110)) {
+    if (!part.trim()) continue;
+    let how = await utter(part, offset, voice, man ? 1 : deep.plain, mouth, startLimit);
+    if (how === 'dead') { await wait(300); how = await utter(part, offset, voice, man ? 1 : deep.plain, mouth, startLimit); }
+    if (how === 'dead') return 'silent';
+  }
+  mouth.finish();
+  return 'ok';
+}
+
+async function speakNative(text, mouth) {
+  if (Capacitor.isPluginAvailable('RobotVoice')) {
+    try {
+      const { audio, male } = await within(RobotVoice.synthesize({ text, pitch: deep.pitch, rate: 1.05 / deep.size }), 6000 + text.length * 60);
+      await playSpeech(Uint8Array.from(atob(audio), c => c.charCodeAt(0)).buffer, mouth, male ? .97 : deep.size);
+      return 'ok';
+    } catch (e) { console.warn('voice', e); }
+  }
+  const words = await Mouth.addListener('onRangeStart', e => mouth.sync(e.start));
+  const begin = setTimeout(mouth.start, 350); // บางเครื่องไม่ส่งสัญญาณคำ
   try {
-    if (native && Capacitor.isPluginAvailable('RobotVoice')) {
-      try {
-        const { audio, male } = await RobotVoice.synthesize({ text, pitch: deep.pitch, rate: 1.05 / deep.size });
-        const size = male ? .97 : deep.size;
-        await playSpeech(Uint8Array.from(atob(audio), c => c.charCodeAt(0)).buffer, mouth, size);
-        return true;
-      } catch (e) { console.warn('voice', e); }
-    }
-    if (native) {
-      const words = await Mouth.addListener('onRangeStart', e => mouth.sync(e.start));
-      const begin = setTimeout(mouth.start, 350); // บางเครื่องไม่ส่งสัญญาณคำ
-      try { await Mouth.speak({ text, lang: 'th-TH', rate: 1.05, pitch: deep.plain }); mouth.finish(); return true; }
-      finally { clearTimeout(begin); words.remove(); }
-    }
-    if (!globalThis.speechSynthesis) return silent();
-    const voices = await new Promise(r => {
-      const v = speechSynthesis.getVoices();
-      if (v.length) return r(v);
-      speechSynthesis.onvoiceschanged = () => r(speechSynthesis.getVoices());
-      setTimeout(() => r(speechSynthesis.getVoices()), 600);
-    });
-    const thai = voices.filter(v => /^th/i.test(v.lang)), man = thai.find(v => MALE.test(v.name)), voice = man || thai[0];
-    if (!voice) return silent();
-    return await new Promise(r => {
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice; u.lang = 'th-TH'; u.pitch = man ? 1 : deep.plain; u.rate = 1.05;
-      const end = v => { clearTimeout(t); r(v); };
-      const t = setTimeout(() => { speechSynthesis.cancel(); end(false); }, 4000 + text.length * 160);
-      u.onstart = () => mouth.start(); u.onboundary = e => mouth.sync(e.charIndex);
-      u.onend = () => { mouth.finish(); end(true); }; u.onerror = () => end(false);
-      speechSynthesis.speak(u);
-    });
-  } catch { return silent(); }
+    await within(Mouth.speak({ text, lang: 'th-TH', rate: 1.05, pitch: deep.plain }), 6000 + text.length * 200);
+    mouth.finish(); return 'ok';
+  } catch (e) { console.warn('voice', e); Mouth.stop().catch(() => {}); return /lang/i.test(e?.message) ? 'no-voice' : 'silent'; }
+  finally { clearTimeout(begin); words.remove(); }
+}
+
+/** พูดจนจบ คืน 'ok', 'silent' (เสียงไม่ออก) หรือ 'no-voice' (เครื่องไม่มีเสียงไทย) */
+export async function speak(text, mouth, startLimit = 3500) {
+  await Promise.race([hearing, wait(900)]); // รอให้ไมค์ปิดสนิทก่อน
+  session('playback');
+  let how;
+  try { how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
+  catch (e) { console.warn('voice', e); how = 'silent'; }
+  if (how !== 'ok') { mouth.start(); await wait(Math.min(6000, 500 + mouth.length * 1000)); }
+  return how;
 }

@@ -5,7 +5,7 @@ import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
 import { think, greeting, useAI, useCloud } from './brain.js';
 import { ask, pair, paired, unpair } from './cloud.js';
-import { askMic, listen, stopListening, speak, setDepth } from './speech.js';
+import { askMic, listen, stopListening, speak, setDepth, unlockVoice } from './speech.js';
 import { unlockAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { VERSION, markHealthy, checkUpdate } from './update.js';
@@ -32,16 +32,22 @@ $('heard').onclick = () => {
   $('text').value = $('heardText').textContent; $('text').focus();
 };
 
+let lastSaid = '';
 async function say(text, mood = 'happy') {
-  busy = true;
+  cancelHear(); // ไม่พูดทับตอนไมค์ยังเปิด
+  busy = true; lastSaid = text;
   bubble(text, 60000);
   const mouth = createMouth(text);
   face.show(mood, 60); face.talk(mouth.shape);
-  await speak(text, mouth);
+  const how = await speak(text, mouth);
   face.talk(null); face.show(mood, 1.2);
-  bubble(text, 6000);
+  bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
+  $('voiceInfo').textContent = { ok: 'ปกติ', silent: 'เสียงไม่ออกในครั้งล่าสุด', 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
 }
+
+// แตะคำตอบเพื่อฟังซ้ำ
+$('reply').onclick = () => { if (busy || !lastSaid) return; unlockAudio(); unlockVoice(); say(lastSaid, 'normal'); };
 
 async function answer(text) {
   if (busy || !text.trim()) return;
@@ -100,7 +106,7 @@ async function openCamera(start) {
 
 $('wake').onclick = async () => {
   if (awake) return;
-  awake = true; unlockAudio();
+  awake = true; unlockAudio(); unlockVoice();
   $('start').hidden = true; $('bar').hidden = false;
   face.setBase('normal'); face.show('surprised', .8);
   // ขอสิทธิ์ทีละอย่าง กล้องก่อนแล้วไมค์
