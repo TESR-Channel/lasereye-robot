@@ -17,5 +17,13 @@ test('ปากหยุดเมื่อจบ และปรับจัง�
   assert.equal(m.shape().open, 0); m.start();
   c = .1; assert.ok(m.shape().open > .5);
   c = .8; m.sync(3); c = .9; assert.ok(m.shape().open > .5); // เสียงช้ากว่าที่ประมาณ
-  c = 9; assert.equal(m.shape().open, 0);
+});
+test('เสียงยาวกว่าที่คิด ปากยังขยับ', () => {
+  let c = 0; const m = createMouth('กา กา', () => c); m.start();
+  let moved = 0; for (c = 3; c < 5; c += .05) moved += m.shape().open > .4;
+  assert.ok(moved > 5);
+});
+test('ขยับตามคลื่นเสียงจริง เงียบแล้วหุบ', () => {
+  let v = .9; const m = createMouth('กา'); m.follow(() => v, () => .5);
+  assert.ok(m.shape().open > .7); v = .05; assert.equal(m.shape().open, 0);
 });

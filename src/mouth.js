@@ -42,25 +42,36 @@ export function buildTrack(text) {
   return { list, length: t };
 }
 
+let pace = 1; // ความเร็วพูดจริงของเครื่องนี้ เรียนรู้จากประโยคก่อนๆ
 /** นาฬิกาปากของหนึ่งประโยค */
 export function createMouth(text, now = () => performance.now() / 1000) {
   const { list, length } = buildTrack(text);
-  let origin = now(), from = 0, rate = 1, started = false;
+  let origin = now(), from = 0, rate = pace, started = false, began = 0, level = null, progress = null;
   const pos = () => started ? from + (now() - origin) * rate : -1;
   return {
     length,
-    start() { if (!started) { started = true; origin = now(); from = 0; } },
+    start() { if (!started) { started = true; origin = began = now(); from = 0; } },
     /** ระบบเสียงบอกว่ากำลังอ่านตัวอักษรที่ index */
     sync(index) {
       const s = list.findLast(x => x.at <= index);
       if (!s) return;
-      const here = pos(), dt = now() - origin;
+      const dt = now() - origin;
       if (started && dt > .12) rate = Math.max(.6, Math.min(1.7, rate * .6 + (s.t - from) / dt * .4));
-      if (started && s.t < here - 1.5) return; // สัญญาณหลงมา
+      if (!started) began = now();
       started = true; from = s.t; origin = now();
     },
+    /** มีคลื่นเสียงจริง: loud() ความดัง 0-1, at() พูดไปแล้วกี่ส่วน */
+    follow(loud, at) { level = loud; progress = at; },
+    /** พูดจบ: จำความเร็วไว้ใช้ประโยคหน้า */
+    finish() { const took = now() - began; if (started && !level && length > .5 && took > .3) pace = Math.max(.5, Math.min(1.8, length / took)); },
     shape() {
-      const p = pos(), s = p < 0 || p > length + .1 ? null : list.findLast(x => x.t <= p);
+      if (level) {
+        const v = level(), s = list.findLast(x => x.t <= progress() * length);
+        return { open: v < .12 ? 0 : v * (.55 + .45 * (s?.open ?? .7)), wide: s?.wide ?? .4, beat: v * .8 };
+      }
+      // เสียงยาวกว่าที่ประมาณ: วนจังหวะต่อ ปากจึงไม่หยุดก่อนพูดจบ
+      let p = pos(); if (length && p > length) p %= length;
+      const s = p < 0 ? null : list.findLast(x => x.t <= p);
       if (!s || p > s.t + s.d) return { open: 0, wide: .4, beat: 0 };
       const u = (p - s.t) / s.d, attack = s.shut ? Math.max(0, (u - .22) / .3) : .35 + u / .35;
       const env = Math.min(1, attack) * (u > .6 ? 1 - (u - .6) * 1.5 : 1);

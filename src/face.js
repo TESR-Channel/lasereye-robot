@@ -2,17 +2,17 @@
 // แต่ละชั้นขยับไม่เท่ากัน หัวจึงดูหันได้ ส่วนเส้นเลเซอร์สีแดงในโลโก้คือดวงตา
 import P from './logo-paths.js';
 
-// bulge: ความอ้วนของตา, arc: โก่งขึ้น(+)/ตก(-), glow: ความสว่าง, tilt: เอียงหัว
+// bulge: ความอ้วนของตา, arc: โก่งขึ้น(+)/ตก(-), glow: ความสว่าง
 const MOODS = {
-  normal:    { bg: [92, 10, 18],  laser: [255, 45, 45],  bulge: 24, arc: 0,   glow: 1,   tilt: 0 },
-  happy:     { bg: [112, 34, 14], laser: [255, 86, 46],  bulge: 15, arc: 26,  glow: 1.1, tilt: .03 },
-  listening: { bg: [8, 66, 78],   laser: [64, 232, 255], bulge: 29, arc: 0,   glow: 1.2, tilt: -.05 },
-  thinking:  { bg: [84, 58, 12],  laser: [255, 190, 60], bulge: 13, arc: 0,   glow: .9,  tilt: .02 },
-  surprised: { bg: [96, 42, 16],  laser: [255, 120, 60], bulge: 44, arc: 0,   glow: 1.4, tilt: 0 },
-  love:      { bg: [116, 16, 62], laser: [255, 84, 160], bulge: 18, arc: 28,  glow: 1.3, tilt: .04 },
-  sad:       { bg: [22, 38, 78],  laser: [92, 148, 255], bulge: 16, arc: -20, glow: .6,  tilt: .05 },
-  angry:     { bg: [120, 6, 6],   laser: [255, 24, 10],  bulge: 19, arc: -6,  glow: 1.7, tilt: 0 },
-  sleepy:    { bg: [30, 14, 22],  laser: [200, 30, 40],  bulge: 0,  arc: 0,   glow: .16, tilt: .06 },
+  normal:    { bg: [92, 10, 18],  laser: [255, 45, 45],  bulge: 24, arc: 0,   glow: 1 },
+  happy:     { bg: [112, 34, 14], laser: [255, 86, 46],  bulge: 15, arc: 26,  glow: 1.1 },
+  listening: { bg: [8, 66, 78],   laser: [64, 232, 255], bulge: 29, arc: 0,   glow: 1.2 },
+  thinking:  { bg: [84, 58, 12],  laser: [255, 190, 60], bulge: 13, arc: 0,   glow: .9 },
+  surprised: { bg: [96, 42, 16],  laser: [255, 120, 60], bulge: 44, arc: 0,   glow: 1.4 },
+  love:      { bg: [116, 16, 62], laser: [255, 84, 160], bulge: 18, arc: 28,  glow: 1.3 },
+  sad:       { bg: [22, 38, 78],  laser: [92, 148, 255], bulge: 16, arc: -20, glow: .6 },
+  angry:     { bg: [120, 6, 6],   laser: [255, 24, 10],  bulge: 19, arc: -6,  glow: 1.7 },
+  sleepy:    { bg: [30, 14, 22],  laser: [200, 30, 40],  bulge: 0,  arc: 0,   glow: .16 },
 };
 const CX = 1204, CY = 1212, BLACK = '#0b0b0d';
 const LAYERS = { helmet: ['helmetS', 'helmet'], jaw: ['jawS', 'jaw'], visor: ['visorS', 'visor'] };
@@ -70,7 +70,7 @@ export function createFace(canvas) {
     clock += dt;
     if (moodUntil && clock > moodUntil) { mood = base; moodUntil = 0; }
     const m = MOODS[mood], k = ease(dt, 9), slow = ease(dt, 4);
-    for (const p of ['bulge', 'arc', 'glow', 'tilt']) s[p] += (m[p] - s[p]) * k;
+    for (const p of ['bulge', 'arc', 'glow']) s[p] += (m[p] - s[p]) * k;
     for (let i = 0; i < 3; i++) { s.bg[i] += (m.bg[i] - s.bg[i]) * slow; s.laser[i] += (m.laser[i] - s.laser[i]) * k; }
 
     // ไม่มีใครให้มอง: เหลือบไปมาเอง
@@ -165,7 +165,7 @@ export function createFace(canvas) {
     g.fillStyle = back; g.fillRect(0, 0, W, H);
 
     g.translate(cx + s.x * 46 * scale, cy + (s.y * 26 + (calm ? 0 : Math.sin(clock * 1.6) * 9 + beat * 20)) * scale);
-    g.rotate(s.x * .025 + s.tilt + (talking && !calm ? Math.sin(clock * 2.3) * .022 : 0)); g.scale(scale, scale); g.translate(-CX, -CY);
+    g.scale(scale, scale); g.translate(-CX, -CY);
     if (mood === 'listening') { // วงคลื่น = กำลังรับเสียง
       g.lineWidth = 8;
       for (let i = 0; i < 3; i++) {

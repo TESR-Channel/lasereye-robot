@@ -4,7 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
 import { think, greeting, useAI } from './brain.js';
-import { askMic, listen, stopListening, speak } from './speech.js';
+import { askMic, listen, stopListening, speak, setDepth } from './speech.js';
+import { unlockAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { VERSION, markHealthy, checkUpdate } from './update.js';
 
@@ -96,7 +97,7 @@ async function openCamera(start) {
 
 $('wake').onclick = async () => {
   if (awake) return;
-  awake = true;
+  awake = true; unlockAudio();
   $('start').hidden = true; $('bar').hidden = false;
   face.setBase('normal'); face.show('surprised', .8);
   // ขอสิทธิ์ทีละอย่าง กล้องก่อนแล้วไมค์
@@ -130,6 +131,10 @@ $('gear').onclick = () => { stopListening(); $('settings').showModal(); };
 $('close').onclick = () => $('settings').close();
 $('flip').onclick = () => openCamera(camOn ? flipCamera : startCamera);
 $('ver').textContent = VERSION;
+try { $('depth').value = localStorage.getItem('depth') || '1'; } catch { /* ใช้ค่ากลาง */ }
+setDepth(+$('depth').value);
+$('depth').onchange = () => { setDepth(+$('depth').value); try { localStorage.setItem('depth', $('depth').value); } catch { /* ไม่จำก็ได้ */ } };
+$('tryVoice').onclick = () => { if (!busy) say('สวัสดีครับ ผมเลเซอร์อาย เสียงแบบนี้เป็นอย่างไรบ้างครับ', 'normal'); };
 $('ble').onclick = async () => {
   const info = $('bleInfo');
   if (!native) { info.textContent = 'ใช้ได้เมื่อติดตั้งเป็นแอปแล้ว'; return; }
