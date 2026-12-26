@@ -35,3 +35,17 @@ label.c{display:flex;gap:10px;align-items:center}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:15px;max-height:420px;overflow:auto}
 #toast{position:fixed;inset:auto 16px 20px;margin:auto;width:fit-content;max-width:calc(100% - 32px);padding:12px 20px;border-radius:12px;background:var(--text);color:#111;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}#toast.err{background:#ffd5cf;color:#5a0d00}
+.who{width:auto;max-width:100%;border-color:var(--gold)}
+.stack{display:grid;gap:20px;align-content:start;min-width:0}details .stack{gap:14px;padding-top:14px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--gold)}
+.drop{position:relative;display:grid;gap:6px;justify-items:center;text-align:center;padding:38px 18px;border:2px dashed var(--gold);border-radius:14px;cursor:pointer;background:#16150f}
+.drop b{font-size:20px}.drop.over{background:#3a3218}.drop.busy{opacity:.5;pointer-events:none}
+.drop:focus-within{outline:2px solid var(--gold);outline-offset:3px}
+.pick{position:absolute;inset:0;opacity:0;cursor:pointer;height:100%}
+.steps{display:grid;gap:6px;overflow-wrap:anywhere}.steps:empty{display:none}
+.talk{display:grid;gap:10px;max-height:56vh;overflow:auto}.talk:empty{display:none}
+progress{width:100%;height:8px;accent-color:var(--gold)}
+header .grow{flex:1}
+@media (min-width:1000px){main.my{max-width:1200px;grid-template-columns:3fr 2fr;align-items:start}.side{position:sticky;top:20px}}
+/* จอเล็ก: ใส่ความรู้, ลองถาม, แล้วค่อยรายการ */
+@media (max-width:999px){main.my>.stack{display:contents}main.my>.side>*{order:1}main.my>.stack:not(.side)>:last-child{order:2}}

@@ -10,8 +10,14 @@ export const MODELS: Record<string, { in: number; out: number; read: number }> =
   'claude-sonnet-5-6': { in: 2, out: 10, read: .1 },
   'claude-haiku-5-5': { in: .1, out: .5, read: .01 },
 };
+export const CUSTOMER = 'customer';
 const MOODS = ['normal', 'happy', 'surprised', 'love', 'sad', 'angry'];
 
+export function price(model: string, u: Any) {
+  const p = MODELS[model];
+  return ((u.input_tokens ?? 0) * p.in + (u.cache_creation_input_tokens ?? 0) * p.in * 1.25
+    + (u.cache_read_input_tokens ?? 0) * p.read + (u.output_tokens ?? 0) * p.out) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * .01;
+}
 export function claude() {
   const apiKey = Deno.env.get('ROBOT_ANTHROPIC_API_KEY');
   if (!apiKey) throw new Oops(503, 'setup', 'ยังไม่ได้ใส่ Claude API key');
@@ -40,17 +46,18 @@ ${docs.length ? `- เรื่องที่มีในคลังตอน�
 - ถ้าไม่มีเครื่องมือสำหรับสิ่งที่ขอ ให้บอกว่ายังทำไม่ได้`;
 }
 
-export async function search(text: string, k: number, skip: number[] = []) {
+export async function search(robot: number, text: string, k: number, skip: number[] = []) {
   const q = tokens(text).slice(0, 200);
   if (!q.length) return [];
-  return await sql`select id::int, title, page, body, score from robot.search(${q}, ${k}, ${skip}::bigint[])`;
+  return await sql`select id::int, title, page, body, score from robot.search(${robot}, ${q}, ${k}, ${skip}::bigint[])`;
 }
 const show = (rows: Any[]) => rows.map(r => `[${r.title} หน้า/ส่วน ${r.page}]\n${r.body}`).join('\n\n');
 
-async function open(owner: string, id?: string) {
-  const [s] = await sql`select *, rev::text as rev from settings`;
+async function open(robot: number, owner: string, id?: string) {
+  const [s] = await sql`select *, id::int, rev::text as rev from robots where id = ${robot}`;
+  if (!s) throw new Oops(404, 'robot', 'ไม่พบหุ่นยนต์ตัวนี้');
   if (id && /^[0-9a-f-]{36}$/.test(id)) {
-    const [c] = await sql`select * from chats where id = ${id} and owner = ${owner} and rev = ${s.rev}::timestamptz and updated_at > now() - interval '3 minutes'`;
+    const [c] = await sql`select * from chats where id = ${id} and robot_id = ${robot} and owner = ${owner} and rev = ${s.rev}::timestamptz and updated_at > now() - interval '3 minutes'`;
     if (c) {
       const chat = { id, settings: s, request: JSON.parse(c.request), messages: JSON.parse(c.messages), state: JSON.parse(c.state) };
       if (chat.state.turn < 25) return chat;
@@ -61,8 +68,9 @@ async function open(owner: string, id?: string) {
 async function fresh(owner: string, s: Any, mcp = true) {
   await sql`delete from chats where updated_at < now() - interval '1 day'`;
   await sql`delete from logs where at < now() - interval '30 days'`;
-  const docs = await sql`select title from docs where enabled and ready order by id limit 60`;
-  const links = await sql`select * from links where mode <> 'off' order by id`;
+  await sql`delete from reads where at < now() - interval '30 days'`;
+  const docs = await sql`select title from docs where robot_id = ${s.id} and enabled and ready order by id limit 60`;
+  const links = await sql`select * from links where robot_id = ${s.id} and mode <> 'off' order by id`;
   const tools: Any[] = [{
     name: 'search_knowledge', description: 'ค้นคลังความรู้ของเจ้าของหุ่นยนต์ ใช้คำสำคัญภาษาไทยหรือชื่อเฉพาะ',
     input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
@@ -71,10 +79,10 @@ async function fresh(owner: string, s: Any, mcp = true) {
     type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'], // user_location ใช้ไม่ได้ API ไม่รับประเทศ TH จึงบอกที่ตั้งใน prompt แทน
   });
   for (const l of links) if (l.kind === 'api') tools.push(toTool(l));
-  const servers = mcp ? links.filter(l => l.kind === 'mcp') : [];
+  const servers = mcp && owner !== CUSTOMER ? links.filter(l => l.kind === 'mcp') : [];
   for (const l of servers) tools.push({ type: 'mcp_toolset', mcp_server_name: l.tool });
   const request = { model: s.model, system: prompt(s, docs), tools, mcp: servers.map(l => l.tool) };
-  const [c] = await sql`insert into chats (owner, rev, request) values (${owner}, ${s.rev}::timestamptz, ${JSON.stringify(request)}) returning id`;
+  const [c] = await sql`insert into chats (robot_id, owner, rev, request) values (${s.id}, ${owner}, ${s.rev}::timestamptz, ${JSON.stringify(request)}) returning id`;
   return { id: c.id as string, settings: s, request, messages: [] as Any[], state: { turn: 0, seen: [] as number[] } as Any };
 }
 const save = (c: Any) => sql`update chats set messages = ${JSON.stringify(c.messages)}, state = ${JSON.stringify(c.state)}, updated_at = now() where id = ${c.id}`;
@@ -84,7 +92,7 @@ async function call(c: Any) {
   if (c.request.model !== 'claude-haiku-5-5') { betas.push('server-side-fallback-2026-07-01'); extra.fallbacks = 'default'; }
   if (c.request.mcp.length) {
     betas.push('mcp-client-2026-09-15');
-    const rows = await sql`select tool, url, secret from links where tool = any(${c.request.mcp}) order by id`;
+    const rows = await sql`select tool, url, secret from links where robot_id = ${c.settings.id} and kind = 'mcp' and tool = any(${c.request.mcp}) order by id`;
     extra.mcp_servers = rows.map(l => ({ type: 'url', name: l.tool, url: l.url, ...(l.secret && { authorization_token: l.secret.replace(/^Bearer\s+/i, '') }) }));
   }
   if (c.state.container) extra.container = c.state.container;
@@ -93,9 +101,7 @@ async function call(c: Any) {
     system: c.request.system, tools: c.request.tools, messages: c.messages, betas, ...extra,
   } as Any);
   if (r.container?.id) c.state.container = r.container.id;
-  const p = MODELS[c.request.model], u = r.usage;
-  c.state.cost = (c.state.cost ?? 0) + ((u.input_tokens ?? 0) * p.in + (u.cache_creation_input_tokens ?? 0) * p.in * 1.25
-    + (u.cache_read_input_tokens ?? 0) * p.read + (u.output_tokens ?? 0) * p.out) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * .01;
+  c.state.cost = (c.state.cost ?? 0) + price(c.request.model, r.usage);
   return r;
 }
 
@@ -108,8 +114,8 @@ export function readReply(content: Any[]) {
   return { say: say.slice(0, 1200), mood: found ?? 'normal' };
 }
 
-async function logLink(owner: string, l: Any, args: Any, ok: boolean, output: string, info = {}) {
-  await sql`insert into logs (owner, kind, input, output, ok, info) values (${owner}, 'link', ${l.title}, ${output.slice(0, 1000)}, ${ok}, ${sql.json({ args, mode: l.mode, ...info } as Any)})`;
+async function logLink(robot: number, owner: string, l: Any, args: Any, ok: boolean, output: string, info = {}) {
+  await sql`insert into logs (robot_id, owner, kind, input, output, ok, info) values (${robot}, ${owner}, 'link', ${l.title}, ${output.slice(0, 1000)}, ${ok}, ${sql.json({ args, mode: l.mode, ...info } as Any)})`;
 }
 const result = (id: string, content: string, bad = false) => ({ type: 'tool_result', tool_use_id: id, content, ...(bad && { is_error: true }) });
 
@@ -125,12 +131,13 @@ export async function fire(l: Any, args: Any) {
 
 async function useTool(c: Any, owner: string, b: Any, device: Any[]) {
   if (b.name === 'search_knowledge') {
-    const rows = await search(String(b.input?.query ?? ''), 6, c.state.seen);
+    const rows = await search(c.settings.id, String(b.input?.query ?? ''), 6, c.state.seen);
     c.state.seen.push(...rows.map((r: Any) => r.id)); c.state.used.push(...rows.map((r: Any) => r.title));
     return result(b.id, rows.length ? show(rows) : 'ไม่พบเพิ่มเติมในคลังความรู้');
   }
-  const [l] = await sql`select *, id::int from links where tool = ${b.name} and kind = 'api' and mode <> 'off'`;
+  const [l] = await sql`select *, id::int from links where robot_id = ${c.settings.id} and tool = ${b.name} and kind = 'api' and mode <> 'off'`;
   if (!l) return result(b.id, 'คำสั่งนี้ถูกปิดไปแล้ว', true);
+  if (owner === CUSTOMER) l.mode = 'test'; // ลูกค้าลองคุยจากหน้าเว็บ ไม่เห็นว่ามีคนอยู่หน้าหุ่นยนต์ไหม จึงไม่สั่งของจริง
   const bad = checkArgs(l, b.input);
   if (bad) return result(b.id, bad, true);
   if (l.confirm) {
@@ -143,7 +150,7 @@ async function useTool(c: Any, owner: string, b: Any, device: Any[]) {
     c.state.ask = null;
   }
   if (l.mode === 'test') {
-    await logLink(owner, l, b.input, true, 'โหมดทดลอง ไม่ได้ส่งจริง', l.url ? { would: toRequest({ ...l, secret: '' }, b.input) } : {});
+    await logLink(c.settings.id, owner, l, b.input, true, 'โหมดทดลอง ไม่ได้ส่งจริง', l.url ? { would: toRequest({ ...l, secret: '' }, b.input) } : {});
     return result(b.id, 'โหมดทดลอง: ระบบรับคำสั่งถูกต้องแต่ยังไม่ได้ต่ออุปกรณ์จริง ให้บอกคนว่าเข้าใจคำสั่งแล้วแต่ยังเป็นโหมดทดลอง');
   }
   if (l.place === 'device') {
@@ -152,30 +159,30 @@ async function useTool(c: Any, owner: string, b: Any, device: Any[]) {
     return null;
   }
   const r = await fire(l, b.input);
-  await logLink(owner, l, b.input, r.ok, r.text);
+  await logLink(c.settings.id, owner, l, b.input, r.ok, r.text);
   return result(b.id, r.text || 'สำเร็จ', !r.ok);
 }
 
 /** คุยหนึ่งตา ถ้าต้องให้แท็บเล็ตสั่งอุปกรณ์เอง จะคืน need แล้วรอผลกลับมาทาง results */
-export async function talk(owner: string, input: { text?: string; chat?: string; results?: Any[] }) {
+export async function talk(robot: number, owner: string, input: { text?: string; chat?: string; results?: Any[] }) {
   let c: Any;
   if (input.results) {
-    c = await open(owner, input.chat);
+    c = await open(robot, owner, input.chat);
     if (c.id !== input.chat || !c.state.wait) throw new Oops(409, 'gone', 'บทสนทนานี้จบไปแล้ว');
     const { done, device } = c.state.wait;
     for (const d of device) {
       const got = input.results.find(r => r?.id === d.id);
-      const [l] = await sql`select * from links where id = ${d.link}`;
+      const [l] = await sql`select * from links where id = ${d.link} and robot_id = ${robot}`;
       const ok = got?.ok === true, text = String(got?.text ?? 'แท็บเล็ตไม่ส่งผลกลับมา').slice(0, 4000);
-      if (l) await logLink(owner, l, d.args, ok, text);
+      if (l) await logLink(c.settings.id, owner, l, d.args, ok, text);
       done.push(result(d.id, text || 'สำเร็จ', !ok));
     }
     c.messages.push({ role: 'user', content: done }); c.state.wait = null;
   } else {
     const text = String(input.text ?? '').trim().slice(0, 1000);
     if (!text) throw new Oops(400, 'empty', 'ไม่มีข้อความ');
-    const [n] = await sql`select count(*)::int as n from logs where kind = 'say' and at >= date_trunc('day', now() at time zone 'Asia/Bangkok') at time zone 'Asia/Bangkok'`;
-    c = await open(owner, input.chat);
+    const [n] = await sql`select count(*)::int as n from logs where robot_id = ${robot} and kind = 'say' and at >= date_trunc('day', now() at time zone 'Asia/Bangkok') at time zone 'Asia/Bangkok'`;
+    c = await open(robot, owner, input.chat);
     if (n.n >= c.settings.daily_limit) throw new Oops(429, 'limit', 'วันนี้คุยครบจำนวนที่ตั้งไว้แล้ว');
     if (c.state.wait) c = await fresh(owner, c.settings); // ตาก่อนค้างกลางทาง
     await ask(c, text);
@@ -192,7 +199,7 @@ export async function talk(owner: string, input: { text?: string; chat?: string;
 }
 async function ask(c: Any, text: string) {
   Object.assign(c.state, { turn: c.state.turn + 1, text, used: [], cost: 0, acted: false, t0: Date.now() });
-  const rows = (await search(text, 5, c.state.seen)).filter((r: Any) => r.score >= .12);
+  const rows = (await search(c.settings.id, text, 5, c.state.seen)).filter((r: Any) => r.score >= .12);
   c.state.seen.push(...rows.map((r: Any) => r.id)); c.state.used.push(...rows.map((r: Any) => r.title));
   const now = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
   c.messages.push({ role: 'user', content: [
@@ -230,7 +237,7 @@ async function finish(c: Any, owner: string, reply: { say: string; mood: string 
   if (!reply.say) reply.say = 'ขอโทษครับ ผมนึกคำตอบไม่ออก ลองถามอีกทีได้ไหมครับ';
   if (chat) await save(c);
   const used = [...new Set(c.state.used)];
-  await sql`insert into logs (owner, kind, input, output, info) values (${owner}, 'say', ${c.state.text}, ${reply.say},
+  await sql`insert into logs (robot_id, owner, kind, input, output, info) values (${c.settings.id}, ${owner}, 'say', ${c.state.text}, ${reply.say},
     ${sql.json({ used, ms: Date.now() - c.state.t0, usd: +c.state.cost.toFixed(5), model: c.request.model } as Any)})`;
   return { chat, ...reply, used };
 }

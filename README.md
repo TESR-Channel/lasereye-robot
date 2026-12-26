@@ -29,6 +29,9 @@
 
 - เซิร์ฟเวอร์คือ Supabase Edge Function ชื่อ `robot` ตั้ง `verify_jwt = false` เพราะตรวจ token เอง
 - ข้อมูลอยู่ใน schema `robot` และเข้าผ่าน role `robot_app` ที่เห็นแค่ schema นี้
+- หุ่นยนต์หลายตัวอยู่ในระบบเดียวกัน ทุกตารางมี `robot_id` และทุก query ใน `admin.ts` กับ `brain.ts` ต้องกรองด้วยค่านี้
+- เจ้าของใช้ `admin.html` เห็นทุกตัว ลูกค้าใช้ `my.html` ด้วยรหัสของหุ่นยนต์ตัวนั้น เห็นแค่คลังความรู้และช่องลองถาม ลองถามจากหน้านี้จะไม่สั่งอุปกรณ์จริง
+- ฟังก์ชันบน Supabase มีแค่ `index.ts` หนึ่งบรรทัดที่ import โค้ดจาก GitHub ตรึงไว้ที่ commit แก้โค้ดใน `supabase/functions/robot` แล้วต้อง deploy ใหม่ด้วย commit ใหม่
 - ความลับ 2 ตัวตั้งใน Supabase เท่านั้น: `ROBOT_ANTHROPIC_API_KEY` และ `ROBOT_ADMIN_PASSWORD` (อย่างน้อย 10 ตัวอักษร)
 - ที่อยู่เซิร์ฟเวอร์อยู่ใน `src/server.js`
 - อุปกรณ์มี 3 สถานะ: ปิด, ทดลอง (จดคำสั่งไว้แต่ไม่ส่ง), ใช้งานจริง

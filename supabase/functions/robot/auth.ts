@@ -56,6 +56,22 @@ export async function pair(req: Request, code: string) {
 }
 export async function device(token: string) {
   if (!token) return null;
-  const [d] = await sql`update devices set last_seen = now() where token_hash = ${await sha(token)} returning id`;
-  return d ? `device:${d.id}` : null;
+  const [d] = await sql`update devices set last_seen = now() where token_hash = ${await sha(token)} returning id, robot_id::int as robot`;
+  return d ? { owner: `device:${d.id}`, robot: d.robot as number } : null;
+}
+
+// ลูกค้าเข้าด้วยรหัสของหุ่นยนต์ตัวนั้น token ผูกกับรหัส พอเจ้าของเปลี่ยนรหัส token เก่าใช้ไม่ได้ทันที
+export const clean = (code: unknown) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export async function enter(req: Request, code: string) {
+  const miss = await guard(req);
+  const [r] = await sql`select id::int, access_hash from robots where access_hash = ${await sha(clean(code))}`;
+  if (!r) { await miss(); throw new Oops(401, 'code', 'รหัสเข้าใช้งานไม่ถูกต้อง'); }
+  const head = `c.${r.id}.${Date.now() + 30 * 864e5}`;
+  return `${head}.${await sign(`${head}.${r.access_hash}`)}`;
+}
+export async function customer(token: string) {
+  const [c, id, exp, sig] = token.split('.');
+  if (c !== 'c' || !/^\d{1,9}$/.test(id ?? '') || !sig || !(Number(exp) > Date.now())) return null;
+  const [r] = await sql`select access_hash from robots where id = ${id} and access_hash is not null`;
+  return r && await same(sig, await sign(`c.${id}.${exp}.${r.access_hash}`)) ? Number(id) : null;
 }

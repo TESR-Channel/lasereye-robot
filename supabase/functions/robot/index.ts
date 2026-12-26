@@ -1,8 +1,8 @@
-// สมองและหลังบ้านของหุ่นยนต์ มีการตรวจสิทธิ์ในตัว: /chat ใช้ token ของแท็บเล็ต, /admin/* ใช้ token ของเจ้าของ
+// สมองและหลังบ้านของหุ่นยนต์ มีการตรวจสิทธิ์ในตัว: /chat ใช้ token ของแท็บเล็ต, /admin/* ใช้ token ของเจ้าของ, /my/* ใช้ token ของลูกค้าซึ่งเห็นหุ่นยนต์ตัวเดียว
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0';
 import { Oops } from './db.ts';
-import { device, isAdmin, login, pair } from './auth.ts';
-import { admin } from './admin.ts';
+import { customer, device, enter, isAdmin, login, pair } from './auth.ts';
+import { admin, my } from './admin.ts';
 import { talk } from './brain.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST' };
@@ -17,14 +17,20 @@ Deno.serve(async req => {
     const body = await req.json().catch(() => ({})) ?? {};
     if (path === 'login') return send(200, { token: await login(req, body.password ?? '') });
     if (path === 'pair') return send(200, await pair(req, body.code ?? ''));
+    if (path === 'enter') return send(200, { token: await enter(req, body.code ?? '') });
     if (path === 'chat') {
-      const owner = await device(token);
-      if (!owner) throw new Oops(401, 'pair', 'แท็บเล็ตนี้ยังไม่ได้จับคู่');
-      return send(200, await talk(owner, body));
+      const d = await device(token);
+      if (!d) throw new Oops(401, 'pair', 'แท็บเล็ตนี้ยังไม่ได้จับคู่');
+      return send(200, await talk(d.robot, d.owner, body));
     }
     if (path.startsWith('admin/')) {
       if (!await isAdmin(token)) throw new Oops(401, 'login', 'เข้าสู่ระบบก่อน');
       return send(200, await admin(path.slice(6), body));
+    }
+    if (path.startsWith('my/')) {
+      const robot = await customer(token);
+      if (!robot) throw new Oops(401, 'login', 'ใส่รหัสเข้าใช้งานก่อน');
+      return send(200, await my(path.slice(3), robot, body));
     }
     throw new Oops(404, 'path', 'ไม่พบ');
   } catch (e) {
