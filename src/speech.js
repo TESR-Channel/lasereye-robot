@@ -8,7 +8,7 @@ import { playSpeech } from './player.js';
 const RobotVoice = registerPlugin('RobotVoice'); // มีในแอปที่ติดตั้งตั้งแต่เวอร์ชัน 3
 const native = Capacitor.isNativePlatform();
 // เสียงไทยในเครื่องส่วนใหญ่เป็นผู้หญิง จึงลดระดับเสียง (pitch) และขยายช่องเสียง (size) ให้เป็นผู้ชาย
-const DEEP = [{ pitch: .72, size: .85, plain: .5 }, { pitch: .62, size: .78, plain: .35 }, { pitch: .54, size: .73, plain: .2 }];
+const DEEP = [{ pitch: .72, size: .85, plain: .5, man: .94, robot: .35 }, { pitch: .62, size: .78, plain: .35, man: .87, robot: .75 }, { pitch: .54, size: .73, plain: .2, man: .81, robot: 1 }];
 let deep = DEEP[1];
 export function setDepth(i) { deep = DEEP[i] || DEEP[1]; }
 
@@ -25,7 +25,7 @@ async function speakCloud(text, mouth) {
     const data = kept.get(id) || await cloud(text, level);
     if (kept.size > 20) kept.delete(kept.keys().next().value);
     kept.set(id, data);
-    await playSpeech(data.slice(0), mouth);
+    await playSpeech(data.slice(0), mouth, deep.man, deep.robot);
     return true;
   } catch (e) {
     console.warn('cloud voice', e);
@@ -151,7 +151,7 @@ async function speakNative(text, mouth) {
   if (Capacitor.isPluginAvailable('RobotVoice')) {
     try {
       const { audio, male } = await within(RobotVoice.synthesize({ text, pitch: deep.pitch, rate: 1.05 / deep.size }), 6000 + text.length * 60);
-      await playSpeech(Uint8Array.from(atob(audio), c => c.charCodeAt(0)).buffer, mouth, male ? .97 : deep.size);
+      await playSpeech(Uint8Array.from(atob(audio), c => c.charCodeAt(0)).buffer, mouth, male ? deep.man : deep.size, deep.robot);
       return 'ok';
     } catch (e) { console.warn('voice', e); }
   }

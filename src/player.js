@@ -26,8 +26,32 @@ async function running() {
   throw new Error('audio asleep');
 }
 
+/** แต่งเสียงให้เป็นหุ่นยนต์ยักษ์: เบสหนา คำรามต่ำ และก้องแบบโลหะ amount 0..1; คืนช่องเข้าและช่องออก */
+export function robotVoice(ctx, amount) {
+  const input = ctx.createGain(), out = ctx.createGain(), clear = ctx.createBiquadFilter();
+  clear.type = 'peaking'; clear.frequency.value = 1900; clear.Q.value = .8; clear.gain.value = 5 * amount; // ให้ยังฟังคำออกบนลำโพงเล็ก
+  out.gain.value = 1 - .5 * amount; // กันเสียงแตก
+  const body = ctx.createBiquadFilter(), dull = ctx.createBiquadFilter(), warm = ctx.createWaveShaper();
+  body.type = 'lowshelf'; body.frequency.value = 190; body.gain.value = 6 * amount;
+  dull.type = 'highshelf'; dull.frequency.value = 3800; dull.gain.value = -3 * amount;
+  const k = 1 + 2.2 * amount;
+  warm.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * k) / Math.tanh(k)); warm.oversample = '2x';
+  // คำราม: สั่นความดังเร็วๆ ให้เกิดเสียงย่านต่ำกว่าเสียงเดิม
+  const growl = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+  lfo.type = 'triangle'; lfo.frequency.value = 47; depth.gain.value = .32 * amount; growl.gain.value = 1 - .2 * amount;
+  lfo.connect(depth).connect(growl.gain); lfo.start();
+  input.connect(body).connect(clear).connect(dull).connect(warm).connect(growl).connect(out);
+  // โลหะ: เสียงสะท้อนสั้นมากในตัวถัง
+  for (const [time, back, mix] of [[.0061, .5, .3], [.0137, .42, .22]]) {
+    const delay = ctx.createDelay(.05), again = ctx.createGain(), wet = ctx.createGain();
+    delay.delayTime.value = time; again.gain.value = back; wet.gain.value = mix * amount;
+    growl.connect(delay); delay.connect(again).connect(delay); delay.connect(wet).connect(out);
+  }
+  return { input, out, stop() { try { lfo.stop(); } catch { /* หยุดไปแล้ว */ } out.disconnect(); } };
+}
+
 /** rate ต่ำกว่า 1 ทำให้เสียงทุ้มและใหญ่ขึ้น (และช้าลงตามส่วน); โยน error ถ้าเสียงไม่ออกจริง */
-export async function playSpeech(data, mouth, rate = 1) {
+export async function playSpeech(data, mouth, rate = 1, robot = 0) {
   await running();
   const audio = await within(ctx.decodeAudioData(data), 5000, 'decode stuck');
   const wave = audio.getChannelData(0);
@@ -42,7 +66,8 @@ export async function playSpeech(data, mouth, rate = 1) {
   gain.gain.value = Math.max(1, Math.min(4, .22 / usual)); // เสียงเบาให้ดังขึ้น
   limit.threshold.value = -8; limit.ratio.value = 12;
   src.buffer = audio; src.playbackRate.value = rate;
-  src.connect(meter).connect(gain).connect(limit).connect(ctx.destination);
+  const giant = robotVoice(ctx, robot);
+  src.connect(meter).connect(gain).connect(giant.input); giant.out.connect(limit).connect(ctx.destination);
   const begin = ctx.currentTime, length = audio.duration / rate, clock = ctx;
   mouth.follow(() => {
     meter.getFloatTimeDomainData(buf);
@@ -59,5 +84,5 @@ export async function playSpeech(data, mouth, rate = 1) {
     try { src.stop(); } catch { /* ยังไม่ได้เริ่ม */ }
     clock.close().catch(() => {}); if (ctx === clock) ctx = null;
     throw e;
-  } finally { mouth.follow(null, null); }
+  } finally { mouth.follow(null, null); setTimeout(giant.stop, 200); }
 }
