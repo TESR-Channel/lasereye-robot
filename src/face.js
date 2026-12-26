@@ -27,6 +27,16 @@ const upper = new Path2D(`M640 1000 L${seam(0)} 1768 1000Z`), lower = new Path2D
 // เส้นเลเซอร์ข้างซ้าย จากปลายกระบังเข้ากลาง ข้างขวาเป็นภาพสะท้อน
 const curve = t => { const u = 1 - t; return [u * u * 640 + 2 * u * t * 840 + t * t * 1204, u * u * 972 + 2 * u * t * 1306 + t * t * 1412]; };
 
+// ท่าเล็กๆ ตอนอยู่ว่าง ให้รู้ว่ายังทำงานอยู่ p คือเวลาในท่านั้น 0..1
+const wave = (p, n) => Math.sin(p * Math.PI * 2 * n) * Math.sin(p * Math.PI);
+const IDLE = {
+  scan:  { sec: 3.2, look: p => ({ x: Math.sin(p * Math.PI * 2) * 1.05, y: 0 }) },          // กวาดตามองซ้ายขวา
+  peek:  { sec: 2.6, look: (p, side) => ({ x: (p < .5 ? side : -side) * .9, y: -.25 }) },   // ชะโงกมองทีละข้าง
+  nod:   { sec: 1.5, bob: p => wave(p, 2) * 34 },                                            // พยักหน้า
+  chew:  { sec: 1.3, jaw: p => Math.max(0, wave(p, 1.5)) * .3 },                             // ขยับกราม
+  smile: { sec: 1.8, smile: p => Math.sin(p * Math.PI) },                                    // ยิ้มตา
+};
+
 export function createFace(canvas) {
   const g = canvas.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,8 +44,9 @@ export function createFace(canvas) {
   let mood = 'sleepy', moodUntil = 0, base = 'sleepy', clock = 0;
   let look = { x: 0, y: 0 }, tracked = -9, glance = { x: 0, y: 0, next: 0 };
   let talking = false, voice = null, beat = 0, wide = .4, nextBlink = 2, blinkAt = -9;
-  const s = { x: 0, y: 0, vx: 0, vy: 0, open: 0, ...MOODS.sleepy, bg: [...MOODS.sleepy.bg], laser: [...MOODS.sleepy.laser] };
+  const s = { nod: 0, x: 0, y: 0, vx: 0, vy: 0, open: 0, ...MOODS.sleepy, bg: [...MOODS.sleepy.bg], laser: [...MOODS.sleepy.laser] };
   const bars = Array(11).fill(0);
+  let act = null, nextAct = 3, lastAct = '', pulse = 0, breathe = 0;
 
   function resize() {
     D = Math.min(devicePixelRatio || 1, 2);
@@ -70,7 +81,7 @@ export function createFace(canvas) {
     clock += dt;
     if (moodUntil && clock > moodUntil) { mood = base; moodUntil = 0; }
     const m = MOODS[mood], k = ease(dt, 9), slow = ease(dt, 4);
-    for (const p of ['bulge', 'arc', 'glow']) s[p] += (m[p] - s[p]) * k;
+    s.glow += (m.glow - s.glow) * k;
     for (let i = 0; i < 3; i++) { s.bg[i] += (m.bg[i] - s.bg[i]) * slow; s.laser[i] += (m.laser[i] - s.laser[i]) * k; }
 
     // ไม่มีใครให้มอง: เหลือบไปมาเอง
@@ -82,16 +93,31 @@ export function createFace(canvas) {
       }
       t = mood === 'sleepy' || calm ? { x: 0, y: mood === 'sleepy' ? .5 : 0 } : glance;
     }
+    // อยู่ว่าง: หายใจช้าๆ ตลอด และทำท่าเล็กๆ เป็นระยะ
+    const idle = mood === 'normal' && !talking;
+    breathe += ((idle ? 1 : 0) - breathe) * slow; pulse = Math.sin(clock * 1.9) * breathe;
+    if (!idle) { act = null; nextAct = clock + 2.5; }
+    else if (!act && !calm && clock > nextAct) {
+      const names = Object.keys(IDLE).filter(n => n !== lastAct);
+      lastAct = names[Math.random() * names.length | 0];
+      act = { ...IDLE[lastAct], from: clock, side: Math.random() < .5 ? -1 : 1 };
+    }
+    let p = act ? (clock - act.from) / act.sec : 0;
+    if (p >= 1) { act = null; nextAct = clock + 2 + Math.random() * 3.5; }
+    if (act?.look) t = act.look(p, act.side);
+    const smile = act?.smile?.(p) || 0;
+    s.arc += (m.arc + smile * 24 - s.arc) * k; s.bulge += (m.bulge - smile * 9 - s.bulge) * k;
+    s.nod = act?.bob?.(p) || 0;
     if (mood === 'thinking' && !calm) t = { x: Math.sin(clock * 5) * .9, y: -.3 }; // กวาดแบบสแกน
     s.vx += ((t.x - s.x) * 150 - s.vx * 21) * dt; s.x += s.vx * dt;
     s.vy += ((t.y - s.y) * 150 - s.vy * 21) * dt; s.y += s.vy * dt;
 
-    const v = talking && voice ? voice() : { open: 0, wide: .4, beat: 0 };
+    const v = talking && voice ? voice() : { open: act?.jaw?.(p) || 0, wide: .4, beat: 0 };
     s.open += (v.open - s.open) * ease(dt, 32);
     wide += (v.wide - wide) * ease(dt, 18); beat += (v.beat - beat) * ease(dt, 10);
     bars.forEach((v, i) => {
       const reach = Math.max(0, 1 - Math.abs(i - 5) / (3 + wide * 5));
-      const to = talking ? s.open * reach * (.45 + .55 * Math.abs(Math.sin(clock * (9 + i * 1.7) + i * 2.1))) : mood === 'listening' && !calm ? .12 + .12 * Math.sin(clock * 5 + i * .7) : 0;
+      const to = talking ? s.open * reach * (.45 + .55 * Math.abs(Math.sin(clock * (9 + i * 1.7) + i * 2.1))) : mood === 'listening' && !calm ? .12 + .12 * Math.sin(clock * 5 + i * .7) : breathe * .3 * Math.exp(-(((clock * 5 % 22 - 5 - i) / 1.3) ** 2)); // ไฟวิ่งที่ปากเหมือนไฟสถานะ
       bars[i] += (to - v) * ease(dt, 20);
     });
     if (clock > nextBlink) { blinkAt = clock; nextBlink = clock + (Math.random() < .2 ? .3 : 1.8 + Math.random() * 3); }
@@ -117,7 +143,7 @@ export function createFace(canvas) {
     const b = (clock - blinkAt) / .2;
     const shut = b >= 0 && b < 1 ? 1 - Math.sin(b * Math.PI) * .96 : 1;
     const breath = mood === 'sleepy' && !calm ? .7 + .6 * Math.sin(clock * 1.4) : 1;
-    const power = s.glow * breath * (1 + beat * .45) * (.35 + .65 * shut);
+    const power = s.glow * breath * (1 + pulse * .28) * (1 + beat * .45) * (.35 + .65 * shut);
     for (const side of [-1, 1]) {
       const focus = Math.max(.2, Math.min(.84, .52 - side * s.x * .3));
       g.fillStyle = '#150306'; g.fill(eyeShape(side, focus, 1, 13)); // ร่องกระบัง
@@ -164,8 +190,9 @@ export function createFace(canvas) {
     back.addColorStop(0, rgb(s.bg.map(v => v * 1.35))); back.addColorStop(.55, rgb(s.bg.map(v => v * .75))); back.addColorStop(1, rgb(s.bg.map(v => v * .3)));
     g.fillStyle = back; g.fillRect(0, 0, W, H);
 
-    g.translate(cx + s.x * 46 * scale, cy + (s.y * 26 + (calm ? 0 : Math.sin(clock * 1.6) * 9 + beat * 20)) * scale);
-    g.scale(scale, scale); g.translate(-CX, -CY);
+    g.translate(cx + s.x * 46 * scale, cy + (s.y * 26 + (calm ? 0 : Math.sin(clock * 1.9) * (9 + breathe * 13) + s.nod + beat * 20)) * scale);
+    const size = scale * (1 + (calm ? 0 : pulse * .008));
+    g.scale(size, size); g.translate(-CX, -CY);
     if (mood === 'listening') { // วงคลื่น = กำลังรับเสียง
       g.lineWidth = 8;
       for (let i = 0; i < 3; i++) {

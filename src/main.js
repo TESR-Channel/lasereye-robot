@@ -8,6 +8,8 @@ import { ask, pair, paired, unpair } from './cloud.js';
 import { askMic, listen, stopListening, speak, setDepth, unlockVoice } from './speech.js';
 import { unlockAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
+import { createEar } from './ear.js';
+import { CALL } from './wake-words.js';
 import { VERSION, markHealthy, checkUpdate } from './update.js';
 
 const $ = id => document.getElementById(id);
@@ -32,10 +34,35 @@ $('heard').onclick = () => {
   $('text').value = $('heardText').textContent; $('text').focus();
 };
 
+// ตอนว่าง เปิดหูรอฟังชื่อเรียก ได้ยินแล้วเริ่มฟังคำถามทันที
+const ear = createEar(() => {
+  if (busy || listening) return;
+  quiet = 0; asleep = false; face.setBase('normal'); face.show('surprised', .6);
+  bubble('ครับ ว่ามาเลย', 5000);
+  hear();
+}, state => {
+  $('callHint').classList.toggle('on', state === 'on');
+  $('callInfo').textContent = {
+    on: 'กำลังรอฟัง', loading: 'กำลังเตรียม…', off: '', failed: 'เครื่องนี้ยังใช้ไม่ได้',
+    denied: native ? 'ต้องติดตั้งแอปตัวใหม่อีกครั้งเดียวก่อน' : 'ยังไม่ได้อนุญาตให้ใช้ไมค์',
+  }[state];
+});
+$('callName').textContent = CALL; $('callHint').querySelector('b').textContent = CALL;
+// iPhone มีปัญหาเมื่อเปิดไมค์สลับกับตัวถอดเสียง จึงให้เปิดเองในตั้งค่า
+const iphone = !native && (/iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+$('call').checked = !iphone;
+try { const v = localStorage.getItem('call'); if (v) $('call').checked = v === '1'; } catch { /* ใช้ค่าเริ่มต้น */ }
+$('call').onchange = () => {
+  if ($('call').checked) { ear.unlock(); ear.retry(); }
+  try { localStorage.setItem('call', $('call').checked ? '1' : '0'); } catch { /* ไม่จำก็ได้ */ }
+};
+const tuneEar = () => ear.set(awake && canHear && !busy && !listening && !document.hidden && !$('settings').open && $('call').checked);
+setInterval(tuneEar, 300);
+
 let lastSaid = '';
 async function say(text, mood = 'happy') {
   cancelHear(); // ไม่พูดทับตอนไมค์ยังเปิด
-  busy = true; lastSaid = text;
+  busy = true; lastSaid = text; await ear.close();
   bubble(text, 60000);
   const mouth = createMouth(text);
   face.show(mood, 60); face.talk(mouth.shape);
@@ -72,6 +99,8 @@ async function hear() {
   listening = true; face.show('listening', 30);
   $('talk').classList.add('on'); $('talkText').textContent = 'กำลังฟัง…';
   let text = '';
+  await ear.close();
+  if (turn !== hearTurn) return;
   try { text = await listen(t => { if (turn === hearTurn) showHeard(t, false); }); }
   catch (e) {
     console.warn('listen', e);
@@ -106,7 +135,7 @@ async function openCamera(start) {
 
 $('wake').onclick = async () => {
   if (awake) return;
-  awake = true; unlockAudio(); unlockVoice();
+  awake = true; unlockAudio(); unlockVoice(); ear.unlock();
   $('start').hidden = true; $('bar').hidden = false;
   face.setBase('normal'); face.show('surprised', .8);
   // ขอสิทธิ์ทีละอย่าง กล้องก่อนแล้วไมค์
@@ -164,7 +193,7 @@ $('upd').onclick = async () => { $('updInfo').textContent = 'กำลังเ�
 
 document.addEventListener('visibilitychange', () => {
   if (!awake) return;
-  if (document.hidden) { stopListening(); if (camOn) stopCamera(); }
+  if (document.hidden) { stopListening(); ear.set(false); if (camOn) stopCamera(); }
   else if (camOn) openCamera(startCamera);
 });
 let lock;
