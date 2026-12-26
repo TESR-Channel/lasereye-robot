@@ -9,7 +9,7 @@ for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm'])
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 export default defineConfig({
   base: './',
-  build: { target: 'es2022' },
+  build: { target: 'es2022', rollupOptions: { input: ['index.html', 'admin.html'] } },
   define: {
     __VERSION__: Number(process.env.APP_VERSION || 0),
     __FEED__: JSON.stringify(process.env.APP_FEED || ''),

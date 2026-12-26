@@ -1,0 +1,2 @@
+[functions.robot]
+verify_jwt = false

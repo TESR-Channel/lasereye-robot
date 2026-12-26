@@ -28,6 +28,7 @@ dialog h2{margin:0 0 6px;font-size:26px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px}
 .row small{display:block;font-size:15px}
 .row input{width:28px;height:28px;accent-color:var(--gold)}
+.row .code{flex:1;min-width:0;width:auto;height:48px;padding:0 16px;border:1px solid #55555e;border-radius:24px;background:#0b0b0d;user-select:text;-webkit-user-select:text}
 .row button{flex:none;font-size:16px;padding:0 16px}
 .pair{display:flex;gap:8px}
 select{font:inherit;font-size:16px;min-height:48px;padding:0 12px;border:1px solid #55555c;border-radius:24px;background:#0b0b0d;color:var(--text)}
