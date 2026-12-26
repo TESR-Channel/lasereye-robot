@@ -34,14 +34,17 @@ async function speakCloud(text, mouth) {
     return false;
   }
 }
-// เสียงผู้ชายที่แอปสร้างเอง ครั้งแรกรอโหลดได้ไม่เกิน 6 วินาที ถ้าไม่ทันใช้เสียงของเครื่องไปก่อน
+// เสียงผู้ชายที่แอปสร้างเอง ใช้เสียงของเครื่อง (มักเป็นผู้หญิง) เฉพาะเมื่อเครื่องนี้โหลดเสียงผู้ชายไม่ได้จริงๆ
+// ถ้าแค่ช้าหรือระบบเสียงถูกพัก ให้เงียบแล้วชวนแตะฟัง ดีกว่าเสียงเปลี่ยนไปมา
 export const prepareVoice = () => { loadVoice().catch(e => console.warn('own voice', e)); };
+/** คืน 'ok', 'silent' หรือ 'none' (เครื่องนี้ใช้เสียงนี้ไม่ได้) */
 async function speakOwn(text, mouth) {
-  try {
-    await within(loadVoice(), 6000);
-    await playSpeech(await within(makeSpeech(text), 6000 + text.length * 60), mouth, deep.man, deep.robot);
-    return true;
-  } catch (e) { console.warn('own voice', e); return false; }
+  try { await within(loadVoice(), 12000); } catch (e) { console.warn('own voice', e); return e.message === 'timeout' ? 'silent' : 'none'; }
+  for (let i = 0; i < 2; i++) {
+    try { await playSpeech(await makeSpeech(text), mouth, deep.man, deep.robot); return 'ok'; }
+    catch (e) { console.warn('own voice', e); if (e.message !== 'audio stalled') break; }
+  }
+  return 'silent';
 }
 const MALE = /(^|[^e])male|niwat|smtm/i;
 const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -180,9 +183,8 @@ export async function speak(text, mouth, startLimit = 3500) {
   session('playback');
   let how;
   if (await speakCloud(text, mouth)) { source = 'cloud'; return 'ok'; }
-  if (await speakOwn(text, mouth)) { source = 'own'; return 'ok'; }
-  source = 'device';
-  try { how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
+  source = 'own'; how = await speakOwn(text, mouth);
+  if (how === 'none') try { source = 'device'; how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
   catch (e) { console.warn('voice', e); how = 'silent'; }
   if (how !== 'ok') { mouth.start(); await wait(Math.min(6000, 500 + mouth.length * 1000)); }
   return how;

@@ -55,7 +55,7 @@ const preview = !!globalThis.claude?.use;
 $('realSite').hidden = !preview; $('callHint').hidden = preview;
 // iPhone ที่เปิดจากไอคอนแบบ "เว็บแอป" มักแปลงเสียงเป็นข้อความไม่ได้ (WebKit bug 225298) จึงให้ทางลัดไปเปิดใน Safari
 if (!preview && navigator.standalone) {
-  $('realSite').hidden = false; $('realSite').removeAttribute('target');
+  $('realSite').removeAttribute('target');
   $('realSite').href = `x-safari-${location.href}`; $('realSite').textContent = 'ถ้าหุ่นยนต์ไม่ได้ยิน แตะเพื่อเปิดใน Safari';
 }
 try { const v = localStorage.getItem('call'); if (v) $('call').checked = v === '1'; } catch { /* ใช้ค่าเริ่มต้น */ }
@@ -92,7 +92,8 @@ async function answer(text) {
   const wait = setTimeout(() => bubble('กำลังหาคำตอบ…', 60000), 3500);
   const r = await think(text);
   clearTimeout(wait);
-  await say(r.say, r.mood);
+  const lost = r.mood === 'thinking' && !paired() && !preview; // ตอบไม่ได้เพราะยังไม่มีสมองหลัก บอกทางให้ด้วย
+  await say(lost ? 'เรื่องนี้ผมต้องต่อกับคลังความรู้ก่อนครับ กดปุ่มใส่รหัสด้านล่างได้เลย' : r.say, r.mood);
   if (r.sleep) { asleep = true; face.setBase('sleepy'); }
 }
 
@@ -118,7 +119,7 @@ async function hear(asked = false) {
   try { text = await listen(t => { if (turn === hearTurn) showHeard(t, false); }, s => { if (turn === hearTurn) hearSignal(s); }); }
   catch (e) {
     console.warn('listen', e);
-    if (/permission|not-allowed|service-not-allowed|unsupported|audio-capture/i.test(e.message)) { canHear = false; $('talk').hidden = true; bubble(preview ? 'หน้าตัวอย่างนี้เปิดไมค์ไม่ได้ พิมพ์คุย หรือเปิดหน้าเว็บจริงด้านล่างนะ' : 'ใช้ไมค์ไม่ได้ พิมพ์คุยกันแทนได้นะ', 12000); asked = false; }
+    if (/permission|not-allowed|service-not-allowed|unsupported|audio-capture/i.test(e.message)) { canHear = false; $('talk').hidden = preview; if (navigator.standalone) $('realSite').hidden = false; bubble(preview ? 'หน้าตัวอย่างนี้เปิดไมค์ไม่ได้ พิมพ์คุย หรือเปิดหน้าเว็บจริงด้านล่างนะ' : 'ใช้ไมค์ไม่ได้ ลองกดพูดอีกครั้ง หรือพิมพ์คุยกันแทนได้นะ', 12000); asked = false; }
     else { quiet = 9; bubble('ฟังไม่ได้ตอนนี้ เช็กอินเทอร์เน็ตแล้วแตะปุ่มอีกครั้งนะ'); }
   }
   if (turn !== hearTurn) return; // มีคนพิมพ์แทรกไปแล้ว
@@ -164,7 +165,7 @@ $('wake').onclick = async () => {
   lastGreet = performance.now();
   await say(seen ? 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย มีอะไรคุยกับผมได้เลย' : 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย พูดหรือพิมพ์คุยกับผมได้เลย');
 };
-$('talk').onclick = () => { quiet = 0; if (listening) stopListening(); else { asleep = false; face.setBase('normal'); hear(true); } };
+$('talk').onclick = () => { quiet = 0; if (listening) stopListening(); else { asleep = false; canHear = true; face.setBase('normal'); hear(true); } };
 $('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (busy || !t.trim()) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
 $('text').onfocus = cancelHear;
 
@@ -182,6 +183,9 @@ $('face').onpointerdown = e => {
   if (++taps >= 4) { taps = 0; if (!listening) say(['อย่าจิ้มกระบังหน้าผมครับ!', 'เลนส์เลอะหมดแล้วครับ'][Math.random() * 2 | 0], 'angry'); }
 };
 
+// ระบบเสียงของ iPhone เปิดใหม่ได้เฉพาะตอนแตะ จึงปลุกทุกครั้งที่แตะจอ
+addEventListener('click', () => { if (awake) unlockAudio(); }, true);
+$('connect').onclick = () => { $('gear').click(); $('pair').scrollIntoView({ block: 'center' }); $('code').focus(); };
 $('gear').onclick = () => { stopListening(); $('settings').showModal(); };
 $('close').onclick = () => $('settings').close();
 $('flip').onclick = () => openCamera(camOn ? flipCamera : startCamera);
@@ -221,12 +225,13 @@ function showBrain(name) {
   const on = paired();
   useCloud(on ? ask : null); useVoice(on ? voice : null);
   $('brainInfo').textContent = on ? `ต่อกับหลังบ้านแล้ว${name ? ` (${name})` : ''}` : 'แบบง่าย ตอบจากกฎที่ตั้งไว้';
+  $('connect').hidden = on || preview;
   $('pair').hidden = on; $('unpair').hidden = !on;
 }
 $('pair').onsubmit = async e => {
   e.preventDefault();
   $('brainInfo').textContent = 'กำลังจับคู่…';
-  try { showBrain(await pair($('code').value)); $('code').value = ''; } catch (err) { $('brainInfo').textContent = err.message; }
+  try { showBrain(await pair($('code').value)); $('code').value = ''; $('settings').close(); if (awake && !busy) say('ต่อกับคลังความรู้แล้วครับ ถามผมได้เลย'); } catch (err) { $('brainInfo').textContent = err.message; }
 };
 $('unpair').onclick = () => { unpair(); showBrain(); };
 showBrain();

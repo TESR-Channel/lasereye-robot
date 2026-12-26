@@ -1,9 +1,15 @@
 // เล่นไฟล์เสียงพูดและวัดความดังสดๆ ให้ปากขยับตามเสียงจริง
-let ctx;
+let ctx, stuck = false; // stuck: ระบบเสียงตัวนี้ค้าง ต้องเปลี่ยนตัวใหม่เมื่อมีโอกาส
 const within = (p, ms, why) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(why)), ms); })]).finally(() => clearTimeout(t)); };
 
-/** ต้องเรียกตอนผู้ใช้กดปุ่มครั้งแรก เบราว์เซอร์จึงยอมให้เล่นเสียง */
-export function unlockAudio() { try { ctx ||= new AudioContext(); ctx.resume().catch(() => {}); } catch { /* ไม่มีเสียงก็ยังคุยด้วยข้อความได้ */ } }
+/** เรียกทุกครั้งที่ผู้ใช้แตะจอ iPhone ยอมให้เปิดระบบเสียงใหม่เฉพาะตอนนั้น */
+export function unlockAudio() {
+  try {
+    if (stuck || ctx?.state === 'closed') { ctx?.close().catch(() => {}); ctx = null; stuck = false; }
+    ctx ||= new AudioContext();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  } catch { /* ไม่มีเสียงก็ยังคุยด้วยข้อความได้ */ }
+}
 
 /** เสียงติ๊งสั้นๆ บอกว่าได้ยินชื่อแล้ว */
 export function chime() {
@@ -15,13 +21,25 @@ export function chime() {
   }
 }
 
-// ไมค์เพิ่งใช้เสร็จ ระบบเสียงอาจถูกพักไว้ ต้องรอให้กลับมาจริงก่อนเล่น ไม่อย่างนั้นปากขยับแต่ไม่มีเสียง
+// ไมค์เพิ่งใช้เสร็จ ระบบเสียงอาจถูกพักไว้หลายวินาที ต้องรอให้กลับมาจริงก่อนเล่น ไม่อย่างนั้นปากขยับแต่ไม่มีเสียง
+// ห้ามทิ้งตัวเดิมจนกว่าตัวใหม่จะทำงานได้ เพราะ iPhone ไม่ให้เปิดตัวใหม่ถ้าผู้ใช้ไม่ได้แตะจอ
 async function running() {
-  for (let i = 0; i < 2; i++) {
-    ctx ||= new AudioContext();
-    await within(ctx.resume(), 800, 'audio asleep').catch(() => {});
-    if (ctx.state === 'running') return;
-    ctx.close().catch(() => {}); ctx = null;
+  const awake = async (c, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      if (c.state === 'running') return true;
+      await Promise.race([c.resume().catch(() => {}), new Promise(r => setTimeout(r, 250))]);
+      if (c.state !== 'running') await new Promise(r => setTimeout(r, 50));
+    }
+    return c.state === 'running';
+  };
+  for (let i = 0; i < 4; i++) {
+    if (ctx && ctx.state !== 'closed' && !stuck && await awake(ctx, 1200)) return;
+    const old = ctx, fresh = new AudioContext();
+    if (await awake(fresh, 400)) {
+      if (ctx === old) { old?.close().catch(() => {}); ctx = fresh; stuck = false; return; }
+    }
+    fresh.close().catch(() => {});
+    if (stuck && i) break;
   }
   throw new Error('audio asleep');
 }
@@ -84,7 +102,7 @@ export async function playSpeech(data, mouth, rate = 1, robot = 0) {
     });
   } catch (e) {
     try { src.stop(); } catch { /* ยังไม่ได้เริ่ม */ }
-    clock.close().catch(() => {}); if (ctx === clock) ctx = null;
+    if (ctx === clock) stuck = true;
     throw e;
   } finally { mouth.follow(null, null); setTimeout(giant.stop, 200); }
 }
