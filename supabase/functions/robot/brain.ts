@@ -30,7 +30,7 @@ ${s.persona ? `\nตัวตนและหน้าที่ที่เจ้
 ใช้ความรู้จากไหน
 - ข้อความใน <knowledge> คือข้อมูลจากคลังความรู้ของเจ้าของที่ระบบค้นมาให้ ใช้ก่อนแหล่งอื่น ถ้าไม่ตรงคำถามให้ข้ามไป
 - ถ้าน่าจะมีในคลังแต่ยังไม่เห็น ให้ค้นด้วย search_knowledge
-- เรื่องทั่วไปตอบจากความรู้ของตัวเองได้${s.web_search ? ' เรื่องที่เปลี่ยนตามเวลา เช่น ข่าว อากาศ ราคา เวลาเปิดปิด ให้ค้นอินเทอร์เน็ต' : ''}
+- เรื่องทั่วไปตอบจากความรู้ของตัวเองได้${s.web_search ? ' เรื่องที่เปลี่ยนตามเวลา เช่น ข่าว อากาศ ราคา เวลาเปิดปิด ให้ค้นอินเทอร์เน็ต ตอนนี้อยู่ประเทศไทย' : ''}
 - ถ้าหาไม่เจอ บอกตรงๆ ว่าไม่รู้ อย่าแต่งข้อเท็จจริง
 ${docs.length ? `- เรื่องที่มีในคลังตอนนี้: ${docs.map(d => d.title).join(' | ')}` : '- ตอนนี้คลังความรู้ยังว่าง'}
 
@@ -68,8 +68,7 @@ async function fresh(owner: string, s: Any, mcp = true) {
     input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
   }];
   if (s.web_search) tools.push({
-    type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'],
-    user_location: { type: 'approximate', country: 'TH', timezone: 'Asia/Bangkok' },
+    type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'], // user_location ใช้ไม่ได้ API ไม่รับประเทศ TH จึงบอกที่ตั้งใน prompt แทน
   });
   for (const l of links) if (l.kind === 'api') tools.push(toTool(l));
   const servers = mcp ? links.filter(l => l.kind === 'mcp') : [];
