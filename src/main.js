@@ -17,7 +17,7 @@ const $ = id => document.getElementById(id);
 const face = createFace($('face'));
 const native = Capacitor.isNativePlatform();
 let awake = false, busy = false, listening = false, canHear = false, quiet = 0, asleep = false;
-let speaking = false, cutIn = false; // cutIn: คนกดพูดแทรก พอหยุดพูดแล้วให้ฟังต่อทันที
+let speaking = false, cutIn = false, queued = ''; // cutIn: คนกดพูดแทรก พอหยุดพูดแล้วให้ฟังต่อทันที
 let hearTurn = 0, present = false, lastFace = 0, lastGreet = -1e9, camOn = false, bubbleTimer;
 
 // สถานะรวมของหุ่นยนต์ ให้หน้าจอแต่งตัวตาม: idle, listen, think, speak
@@ -96,7 +96,8 @@ async function say(text, mood = 'happy') {
   bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
   $('voiceInfo').textContent = { ok: { cloud: 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์', own: 'เสียงผู้ชายที่สร้างในเครื่อง' }[voiceSource()] || 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: `เสียงไม่ออกในครั้งล่าสุด (${voiceTrouble()})`, 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
-  if (cutIn) { cutIn = false; setTimeout(() => hear(true)); }
+  if (queued) { const q = queued; queued = ''; cutIn = false; setTimeout(() => answer(q)); } // พิมพ์แทรกระหว่างพูด
+  else if (cutIn) { cutIn = false; setTimeout(() => hear(true)); }
 }
 
 // แตะคำตอบเพื่อฟังซ้ำ
@@ -182,7 +183,9 @@ $('wake').onclick = async () => {
   await say(seen ? 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย มีอะไรคุยกับผมได้เลย' : 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย พูดหรือพิมพ์คุยกับผมได้เลย');
 };
 $('talk').onclick = () => { quiet = 0; if (speaking) { cutIn = true; stopSpeaking(); } else if (listening) stopListening(); else { asleep = false; canHear = true; face.setBase('normal'); hear(true); } };
-$('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (busy || !t.trim()) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
+$('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (!t.trim()) return;
+  if (speaking) { queued = t; $('text').value = ''; $('text').blur(); stopSpeaking(); return; }
+  if (busy) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
 $('text').onfocus = () => { cancelHear(); warm(); };
 
 const layout = () => face.setPadding(innerHeight < 480 ? 56 : 104, ($('bar').hidden ? $('start') : $('bar')).offsetHeight);

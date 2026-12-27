@@ -37,3 +37,12 @@ test('เสียงจากเซิร์ฟเวอร์ใช้ไม�
   assert.equal(asked, 1); assert.deepEqual(said, ['หนึ่ง', 'สอง']); assert.equal(voiceSource(), 'device');
   useVoice(null);
 });
+test('แบ่งคำตอบเป็นท่อน: ท่อนแรกสั้น และต่อกลับได้ข้อความเดิม', async () => {
+  const { chunks } = await import('../src/speech.js');
+  const long = 'เขาใหญ่วันนี้อากาศเย็น ราวสิบแปดถึงยี่สิบสององศาครับ ฝนไม่น่ามี แต่ตัวเลขนี้เป็นพยากรณ์ ของจริงอาจหนาวกว่านี้ ถ้าจะไปเที่ยว พกเสื้อกันหนาวไปด้วยนะครับ';
+  const parts = chunks(long);
+  assert.equal(parts.map(p => p[0]).join(''), long);
+  assert.ok(parts.length > 1 && parts[0][0].length <= 42);
+  parts.forEach(([p, at]) => assert.equal(long.slice(at, at + p.length), p));
+  assert.deepEqual(chunks('สวัสดีครับ'), [['สวัสดีครับ', 0]]); assert.deepEqual(chunks(''), []);
+});
