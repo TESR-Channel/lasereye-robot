@@ -19,6 +19,9 @@ const kept = new Map();
 export function useVoice(fn) { cloud = fn; cloudRest = 0; kept.clear(); }
 /** 'cloud', 'own' หรือ 'device': ครั้งล่าสุดใช้เสียงจากไหน */
 export const voiceSource = () => source;
+let trouble = '';
+/** เหตุที่เสียงไม่ออกครั้งล่าสุด ไว้ดูในหน้าตั้งค่า */
+export const voiceTrouble = () => trouble;
 async function speakCloud(text, mouth) {
   if (!cloud || Date.now() < cloudRest) return false;
   try {
@@ -39,12 +42,9 @@ async function speakCloud(text, mouth) {
 export const prepareVoice = () => { loadVoice().catch(e => console.warn('own voice', e)); };
 /** คืน 'ok', 'silent' หรือ 'none' (เครื่องนี้ใช้เสียงนี้ไม่ได้) */
 async function speakOwn(text, mouth) {
-  try { await within(loadVoice(), 12000); } catch (e) { console.warn('own voice', e); return e.message === 'timeout' ? 'silent' : 'none'; }
-  for (let i = 0; i < 2; i++) {
-    try { await playSpeech(await makeSpeech(text), mouth, deep.man, deep.robot); return 'ok'; }
-    catch (e) { console.warn('own voice', e); if (e.message !== 'audio stalled') break; }
-  }
-  return 'silent';
+  try { await within(loadVoice(), 12000); } catch (e) { console.warn('own voice', e); trouble = `load ${e.message}`; return e.message === 'timeout' ? 'silent' : 'none'; }
+  try { await playSpeech(await makeSpeech(text), mouth, deep.man, deep.robot); return 'ok'; }
+  catch (e) { console.warn('own voice', e); trouble = e.message; return 'silent'; }
 }
 const MALE = /(^|[^e])male|niwat|smtm/i;
 const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;

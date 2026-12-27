@@ -5,8 +5,8 @@ import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
 import { think, greeting, useAI, useCloud } from './brain.js';
 import { ask, pair, paired, unpair, voice } from './cloud.js';
-import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource, prepareVoice } from './speech.js';
-import { chime, unlockAudio } from './player.js';
+import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource, voiceTrouble, prepareVoice } from './speech.js';
+import { chime, unlockAudio, restAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { createEar } from './ear.js';
 import { CALL } from './wake-words.js';
@@ -76,7 +76,7 @@ async function say(text, mood = 'happy') {
   const how = await speak(text, mouth);
   face.talk(null); face.show(mood, 1.2);
   bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
-  $('voiceInfo').textContent = { ok: { cloud: 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์', own: 'เสียงผู้ชายที่สร้างในเครื่อง' }[voiceSource()] || 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: 'เสียงไม่ออกในครั้งล่าสุด', 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
+  $('voiceInfo').textContent = { ok: { cloud: 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์', own: 'เสียงผู้ชายที่สร้างในเครื่อง' }[voiceSource()] || 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: `เสียงไม่ออกในครั้งล่าสุด (${voiceTrouble()})`, 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
 }
 
@@ -214,7 +214,7 @@ $('upd').onclick = async () => { $('updInfo').textContent = 'กำลังเ�
 
 document.addEventListener('visibilitychange', () => {
   if (!awake) return;
-  if (document.hidden) { stopListening(); ear.set(false); if (camOn) stopCamera(); }
+  if (document.hidden) { restAudio(); stopListening(); ear.set(false); if (camOn) stopCamera(); }
   else if (camOn) openCamera(startCamera);
 });
 let lock;
