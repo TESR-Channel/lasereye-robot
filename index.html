@@ -21,6 +21,9 @@
   <p id="reply" role="status" aria-live="polite"><span id="said"></span><span id="unsaid"></span><i id="dots" aria-label="กำลังคิด"><b></b><b></b><b></b></i></p>
 </div>
 
+<p id="verTag">LaserEye รุ่น <b></b></p>
+<button id="newVer" hidden></button>
+
 <main id="start">
   <h1>LaserEye</h1>
   <p id="brand">TESR ROBOTICS</p>
@@ -43,7 +46,7 @@
 
 <dialog id="settings">
   <h2>ตั้งค่า</h2>
-  <label class="row">ฟังเองเมื่อเห็นหน้าคน <input type="checkbox" id="auto" checked></label>
+  <label class="row"><span>คุยต่อเนื่อง ไม่ต้องกดปุ่มทุกครั้ง <small>ฟังต่อเองหลังพูดจบ เงียบ 1 นาทีจะพัก</small></span><input type="checkbox" id="auto" checked></label>
   <label class="row"><span>เรียก “<b id="callName"></b>” แล้วตื่นเอง <small id="callInfo"></small></span><input type="checkbox" id="call"></label>
   <div class="row"><span>กล้อง <small id="camInfo">ยังไม่เปิด</small></span><button id="flip">สลับหน้า/หลัง</button></div>
   <div class="row"><label for="depth">เสียงหุ่นยนต์ <small id="voiceInfo"></small></label><span class="pair"><select id="depth"><option value="0">ทุ้มน้อย</option><option value="1">ทุ้มปกติ</option><option value="2">ทุ้มมาก</option></select><button id="tryVoice">ลองฟัง</button></span></div>

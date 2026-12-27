@@ -28,7 +28,10 @@ body[data-state=think] #busy{opacity:1}
 @keyframes sweep{from{background-position:-80% 0}to{background-position:180% 0}}
 @keyframes ring{from{box-shadow:0 0 0 0 #f5f2ec99}to{box-shadow:0 0 0 16px #f5f2ec00}}
 #reply.on{opacity:1;transform:none;pointer-events:auto;cursor:pointer}
-#bar{position:fixed;inset:auto 0 0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:26px 16px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,#0b0b0d99 55%)}
+#verTag{position:fixed;inset:auto 0 calc(3px + env(safe-area-inset-bottom));z-index:1;margin:0;text-align:center;font-size:12px;font-weight:600;letter-spacing:.06em;color:#f5f2ec99;pointer-events:none}
+#verTag b{color:var(--gold)}
+#newVer{position:fixed;inset:calc(10px + env(safe-area-inset-top)) auto auto 50%;transform:translateX(-50%);z-index:3;min-height:40px;font-size:15px;white-space:nowrap}
+#bar{position:fixed;inset:auto 0 0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:26px 16px calc(26px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,#0b0b0d99 55%)}
 #callHint{flex-basis:100%;margin:0;text-align:center;font-size:16px;opacity:0;transition:opacity .3s}
 #callHint.on{opacity:1}
 #callHint::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:#ff3b36}

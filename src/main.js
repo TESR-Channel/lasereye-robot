@@ -11,12 +11,21 @@ import { chime, unlockAudio, restAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { createEar } from './ear.js';
 import { CALL } from './wake-words.js';
-import { VERSION, markHealthy, checkUpdate } from './update.js';
+import { VERSION, markHealthy, checkUpdate, latestWeb } from './update.js';
 
 const $ = id => document.getElementById(id);
 const face = createFace($('face'));
 const native = Capacitor.isNativePlatform();
-let awake = false, busy = false, listening = false, canHear = false, quiet = 0, asleep = false;
+let awake = false, busy = false, listening = false, canHear = false, asleep = false;
+// คุยต่อเนื่อง: หลังหุ่นยนต์พูดจบหรือมีคนคุยด้วย จะเปิดฟังเองไปจนถึงเวลานี้ เงียบนานเกินก็พัก ไม่ต้องกดปุ่มทุกประโยค
+// (ในแอป Android ตัวถอดเสียงมีเสียงติ๊ดทุกครั้งที่เริ่ม จึงให้ช่วงสั้นกว่า)
+let listenUntil = 0;
+let shortRounds = 0;
+const CHAT_MS = Capacitor.isNativePlatform() || /Android/i.test(navigator.userAgent) ? 20000 : 60000;
+const keepListening = () => { listenUntil = performance.now() + CHAT_MS; shortRounds = 0; };
+const rest = () => { listenUntil = 0; speakerMode(); };
+const chatting = () => $('auto').checked && performance.now() < listenUntil;
+const howToTalk = () => $('call').checked && !preview ? 'แตะปุ่มหรือเรียก “สวัสดีเลเซอร์” เมื่ออยากคุยต่อ' : 'แตะปุ่มเมื่ออยากคุยต่อ';
 let speaking = false, cutIn = false, queued = ''; // cutIn: คนกดพูดแทรก พอหยุดพูดแล้วให้ฟังต่อทันที
 let hearTurn = 0, present = false, lastFace = 0, lastGreet = -1e9, camOn = false, bubbleTimer;
 
@@ -42,7 +51,7 @@ $('heard').onclick = () => {
 // ตอนว่าง เปิดหูรอฟังชื่อเรียก ได้ยินแล้วเริ่มฟังคำถามทันที
 const ear = createEar(() => {
   if (busy || listening) return;
-  quiet = 0; asleep = false; face.setBase('normal'); face.show('surprised', .6);
+  keepListening(); asleep = false; face.setBase('normal'); face.show('surprised', .6);
   bubble('ครับ ว่ามาเลย', 5000);
   if (!native) chime(); // Android มีเสียงบอกของตัวเองแล้ว
   hear(true);
@@ -71,7 +80,7 @@ $('call').onchange = () => {
   if ($('call').checked) { ear.unlock(); ear.retry(); }
   try { localStorage.setItem(callKey, $('call').checked ? '1' : '0'); } catch { /* ไม่จำก็ได้ */ }
 };
-const tuneEar = () => ear.set(!preview && awake && canHear && !busy && !listening && !document.hidden && !$('settings').open && $('call').checked);
+const tuneEar = () => ear.set(!preview && awake && canHear && !busy && !listening && !chatting() && !document.hidden && !$('settings').open && $('call').checked);
 setInterval(tuneEar, 300);
 
 let lastSaid = '';
@@ -96,6 +105,7 @@ async function say(text, mood = 'happy') {
   bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
   $('voiceInfo').textContent = { ok: { cloud: 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์', own: 'เสียงผู้ชายที่สร้างในเครื่อง' }[voiceSource()] || 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: `เสียงไม่ออกในครั้งล่าสุด (${voiceTrouble()})`, 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
+  if (awake) keepListening(); // พูดจบแล้วรอฟังคำตอบต่อเลย
   if (queued) { const q = queued; queued = ''; cutIn = false; setTimeout(() => answer(q)); } // พิมพ์แทรกระหว่างพูด
   else if (cutIn) { cutIn = false; setTimeout(() => hear(true)); }
 }
@@ -105,7 +115,7 @@ $('reply').onclick = () => { if (busy || !lastSaid) return; unlockAudio(); unloc
 
 async function answer(text) {
   if (busy || !text.trim()) return;
-  busy = true; quiet = 0; asleep = false; face.setBase('normal');
+  busy = true; asleep = false; face.setBase('normal');
   showHeard(text); $('reply').className = 'on dots'; $('said').textContent = $('unsaid').textContent = ''; clearTimeout(bubbleTimer);
   face.show('thinking', 60); setState('think');
   const [r] = await Promise.all([think(text), new Promise(done => setTimeout(done, 250))]); // ให้เห็นว่ารับคำถามแล้วแม้คำตอบมาทันที
@@ -117,7 +127,7 @@ async function answer(text) {
 function endHear() {
   listening = false; clearInterval(hearPulse); $('talk').classList.remove('on'); $('talkText').textContent = 'กดแล้วพูด'; if (!busy) setState('idle');
 }
-function cancelHear() { if (listening) { hearTurn++; endHear(); stopListening(); face.show('normal', .1); } }
+function cancelHear() { if (listening) { hearTurn++; endHear(); stopListening(); face.show('normal', .1); speakerMode(); } }
 // ไมค์ของตัวถอดเสียงบอกแค่ว่ามีคนพูด ไม่บอกความดัง จึงให้หน้าขยับเป็นจังหวะตลอดที่ได้ยิน
 let hearPulse;
 function hearSignal(s) {
@@ -130,21 +140,26 @@ async function hear(asked = false) {
   const turn = ++hearTurn;
   listening = true; face.show('listening', 30); setState('listen'); warm();
   $('talk').classList.add('on'); $('talkText').textContent = 'กำลังเปิดไมค์…';
+  setTimeout(() => { if (turn === hearTurn && listening && $('talkText').textContent === 'กำลังเปิดไมค์…') $('talkText').textContent = 'พูดได้เลย'; }, 700); // บางเครื่องไม่บอกว่าไมค์พร้อม
   let text = '';
+  const began = performance.now();
   await ear.close();
   if (turn !== hearTurn) return;
   try { text = await listen(t => { if (turn === hearTurn) showHeard(t, false); }, s => { if (turn === hearTurn) hearSignal(s); }); }
   catch (e) {
     console.warn('listen', e);
     if (/permission|not-allowed|service-not-allowed|unsupported|audio-capture/i.test(e.message)) { canHear = false; $('talk').hidden = preview; if (navigator.standalone) $('realSite').hidden = false; bubble(preview ? 'หน้าตัวอย่างนี้เปิดไมค์ไม่ได้ พิมพ์คุย หรือเปิดหน้าเว็บจริงด้านล่างนะ' : 'ใช้ไมค์ไม่ได้ ลองกดพูดอีกครั้ง หรือพิมพ์คุยกันแทนได้นะ', 12000); asked = false; }
-    else { quiet = 9; bubble('ฟังไม่ได้ตอนนี้ เช็กอินเทอร์เน็ตแล้วแตะปุ่มอีกครั้งนะ'); }
+    else bubble('ฟังไม่ได้ตอนนี้ เช็กอินเทอร์เน็ตแล้วแตะปุ่มอีกครั้งนะ');
+    rest();
   }
   if (turn !== hearTurn) return; // มีคนพิมพ์แทรกไปแล้ว
   endHear();
   face.show('normal', .1);
   if (text) return answer(text);
-  quiet++;
-  if (asked && quiet < 9) bubble('ผมไม่ได้ยินคำพูด ลองอีกครั้งนะครับ');
+  // ไมค์ที่ปิดเองทันทีซ้ำๆ แปลว่าเครื่องไม่ยอมให้ฟังต่อเอง หยุดวนแล้วให้แตะปุ่มแทน
+  if (performance.now() - began < 1500 && ++shortRounds >= 3 && listenUntil) { rest(); bubble(`ไมค์ปิดเองเร็วเกินไป ${howToTalk()}`, 7000); return; }
+  if (performance.now() - began >= 1500) shortRounds = 0;
+  if (asked && performance.now() < listenUntil) bubble('ผมยังไม่ได้ยินคำพูด พูดได้เลยครับ ผมฟังอยู่', 5000);
 }
 
 function onFace(f) {
@@ -152,14 +167,18 @@ function onFace(f) {
   if (f) {
     face.lookAt(f.x * 1.25, f.y * 1.1);
     if (!present) {
-      present = true; quiet = 0;
+      present = true; keepListening();
       if (!busy && !asleep && now - lastGreet > 60000) { lastGreet = now; say(greeting()); }
     }
     lastFace = now;
   } else if (present && now - lastFace > 2500) present = false;
 }
-// เห็นหน้าคนก็ฟังเอง แต่ถ้าเงียบ 3 รอบจะหยุดจนกว่าจะแตะปุ่มหรือมีคนเดินมาใหม่
-setInterval(() => { if (awake && present && !asleep && $('auto').checked && quiet < 3 && document.activeElement !== $('text') && !$('text').value) hear(); }, 500);
+// ฟังต่อเองเป็นรอบๆ ตลอดช่วงคุยต่อเนื่อง พอเงียบจนหมดช่วงก็พัก จนกว่าจะแตะปุ่ม มีคนเดินมาใหม่ หรือเรียกชื่อ
+setInterval(() => {
+  if (!awake || !listenUntil || busy || listening) return;
+  if (performance.now() >= listenUntil) { rest(); if (canHear && $('auto').checked && !asleep) bubble(`ผมพักการฟังก่อนนะครับ ${howToTalk()}`, 7000); return; }
+  if (canHear && !asleep && $('auto').checked && document.activeElement !== $('text') && !$('text').value) hear();
+}, 400);
 
 const camLabel = f => { $('camInfo').textContent = f === 'environment' ? 'ใช้กล้องหลัง' : 'ใช้กล้องหน้า'; };
 async function openCamera(start) {
@@ -182,7 +201,7 @@ $('wake').onclick = async () => {
   lastGreet = performance.now();
   await say(seen ? 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย มีอะไรคุยกับผมได้เลย' : 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย พูดหรือพิมพ์คุยกับผมได้เลย');
 };
-$('talk').onclick = () => { quiet = 0; if (speaking) { cutIn = true; stopSpeaking(); } else if (listening) stopListening(); else { asleep = false; canHear = true; face.setBase('normal'); hear(true); } };
+$('talk').onclick = () => { keepListening(); if (speaking) { cutIn = true; stopSpeaking(); } else if (listening) stopListening(); else { asleep = false; canHear = true; face.setBase('normal'); hear(true); } };
 $('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (!t.trim()) return;
   if (speaking) { queued = t; $('text').value = ''; $('text').blur(); stopSpeaking(); return; }
   if (busy) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
@@ -208,7 +227,14 @@ $('connect').onclick = () => { $('gear').click(); $('pair').scrollIntoView({ blo
 $('gear').onclick = () => { stopListening(); $('settings').showModal(); };
 $('close').onclick = () => $('settings').close();
 $('flip').onclick = () => openCamera(camOn ? flipCamera : startCamera);
-$('ver').textContent = VERSION;
+$('ver').textContent = $('verTag').querySelector('b').textContent = VERSION;
+// หน้าเว็บ: เช็กเป็นระยะว่ามีรุ่นใหม่กว่าที่เปิดอยู่ไหม ถ้ามีก็ให้ปุ่มกดอัปเดต
+async function checkWeb() {
+  const v = preview ? 0 : await latestWeb();
+  if (v > VERSION) { $('newVer').hidden = false; $('newVer').textContent = `มีรุ่นใหม่ ${v} แตะเพื่ออัปเดต`; $('newVer').onclick = () => location.replace(`${location.pathname}?v=${v}`); }
+  return v;
+}
+if (!native) { checkWeb(); setInterval(checkWeb, 180000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWeb(); }); }
 try { $('depth').value = localStorage.getItem('depth') || '1'; } catch { /* ใช้ค่ากลาง */ }
 setDepth(+$('depth').value);
 $('depth').onchange = () => { setDepth(+$('depth').value); try { localStorage.setItem('depth', $('depth').value); } catch { /* ไม่จำก็ได้ */ } };
@@ -229,11 +255,16 @@ $('ble').onclick = async () => {
   } catch (e) { info.textContent = 'ใช้ไม่ได้: เปิดบลูทูธและอนุญาตสิทธิ์ก่อน'; console.warn('ble', e); }
   $('ble').disabled = false;
 };
-$('upd').onclick = async () => { $('updInfo').textContent = 'กำลังเช็ก…'; $('updInfo').textContent = await checkUpdate(() => false); };
+$('upd').onclick = async () => {
+  $('updInfo').textContent = 'กำลังเช็ก…';
+  if (native) { $('updInfo').textContent = await checkUpdate(() => false); return; }
+  const v = await checkWeb();
+  $('updInfo').textContent = !v ? 'เช็กไม่ได้ ลองใหม่อีกครั้ง' : v > VERSION ? `มีรุ่น ${v} กดปุ่มอัปเดตที่หน้าหลัก` : 'ล่าสุดแล้ว';
+};
 
 document.addEventListener('visibilitychange', () => {
   if (!awake) return;
-  if (document.hidden) { restAudio(); stopListening(); ear.set(false); if (camOn) stopCamera(); }
+  if (document.hidden) { restAudio(); rest(); stopListening(); ear.set(false); if (camOn) stopCamera(); }
   else if (camOn) openCamera(startCamera);
 });
 let lock;
@@ -256,7 +287,7 @@ $('unpair').onclick = () => { unpair(); showBrain(); };
 showBrain();
 
 markHealthy();
-checkUpdate(() => !awake).then(t => { $('updInfo').textContent = t; });
+if (native) checkUpdate(() => !awake).then(t => { $('updInfo').textContent = t; });
 
 // หน้าตัวอย่างบน claude.ai คุยกับ Claude ได้โดยไม่ต้องมี API key
 globalThis.claude?.use?.('sample').then(sample => {

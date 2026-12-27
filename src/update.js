@@ -10,6 +10,14 @@ const native = Capacitor.isNativePlatform();
 // บอกว่าเวอร์ชันนี้เปิดได้จริง ถ้าไม่บอกภายใน 15 วินาที แอปจะถอยกลับเวอร์ชันก่อนเอง
 export const markHealthy = () => native && Up.notifyAppReady().catch(() => {});
 
+/** หน้าเว็บ: เลขรุ่นล่าสุดที่อยู่บนเซิร์ฟเวอร์ หรือ 0 ถ้าเช็กไม่ได้ */
+export async function latestWeb() {
+  try {
+    const r = await fetch(new URL(`latest.json?t=${Date.now()}`, document.baseURI), { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    return r.ok ? (await r.json()).version | 0 : 0;
+  } catch { return 0; }
+}
+
 /** canRestart() = true ถ้าสลับเวอร์ชันได้ทันทีโดยไม่ขัดจังหวะคนใช้ */
 export async function checkUpdate(canRestart) {
   if (!native) return 'เปิดเว็บใหม่ก็ได้เวอร์ชันล่าสุด';

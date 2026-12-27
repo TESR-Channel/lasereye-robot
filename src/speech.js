@@ -4,7 +4,7 @@ import { SpeechRecognition as Ear } from '@capacitor-community/speech-recognitio
 import { TextToSpeech as Mouth } from '@capacitor-community/text-to-speech';
 
 import { playSpeech, stopPlay, resumePlay } from './player.js';
-import { APPLE, micMode, speakerMode, speakerReady } from './session.js';
+import { APPLE, micMode, speakerReady } from './session.js';
 import { loadVoice, makeSpeech } from './voice/client.js';
 
 const RobotVoice = registerPlugin('RobotVoice'); // มีในแอปที่ติดตั้งตั้งแต่เวอร์ชัน 3
@@ -102,7 +102,7 @@ export async function listen(onPartial = () => {}, onSignal = () => {}) {
   micMode();
   const turn = hearOnce(onPartial, onSignal);
   hearing = turn.catch(() => {});
-  try { return await Promise.race([turn, limit]); } finally { clearTimeout(t); speakerMode(); }
+  try { return await Promise.race([turn, limit]); } finally { clearTimeout(t); } // ผู้เรียกเป็นคนคืนโหมดลำโพงเมื่อเลิกฟังจริง จะได้ไม่สลับไปมาระหว่างรอบ
 }
 async function hearOnce(onPartial, onSignal) {
   if (native) {
