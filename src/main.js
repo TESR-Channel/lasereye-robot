@@ -4,8 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { createFace } from './face.js';
 import { createMouth } from './mouth.js';
 import { think, greeting, useAI, useCloud } from './brain.js';
-import { ask, pair, paired, unpair, voice } from './cloud.js';
-import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource, voiceTrouble, prepareVoice } from './speech.js';
+import { ask, pair, paired, unpair, voice, warm } from './cloud.js';
+import { askMic, listen, stopListening, speak, stopSpeaking, setDepth, unlockVoice, useVoice, voiceSource, voiceTrouble, prepareVoice } from './speech.js';
 import { APPLE, speakerMode } from './session.js';
 import { chime, unlockAudio, restAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
@@ -17,11 +17,15 @@ const $ = id => document.getElementById(id);
 const face = createFace($('face'));
 const native = Capacitor.isNativePlatform();
 let awake = false, busy = false, listening = false, canHear = false, quiet = 0, asleep = false;
+let speaking = false, cutIn = false; // cutIn: คนกดพูดแทรก พอหยุดพูดแล้วให้ฟังต่อทันที
 let hearTurn = 0, present = false, lastFace = 0, lastGreet = -1e9, camOn = false, bubbleTimer;
 
-function bubble(text, ms = 6000) {
+// สถานะรวมของหุ่นยนต์ ให้หน้าจอแต่งตัวตาม: idle, listen, think, speak
+const setState = s => { document.body.dataset.state = s; };
+/** said: จำนวนตัวอักษรที่พูดไปแล้ว ส่วนที่ยังไม่พูดจะจางกว่า */
+function bubble(text, ms = 6000, said = text.length) {
   clearTimeout(bubbleTimer);
-  $('reply').textContent = text; $('reply').className = 'on';
+  $('said').textContent = text.slice(0, said); $('unsaid').textContent = text.slice(said); $('reply').className = 'on';
   bubbleTimer = setTimeout(() => { $('reply').className = ''; }, ms);
 }
 // โชว์สิ่งที่หุ่นยนต์ได้ยิน ถ้าเพี้ยนให้แตะแล้วแก้ในช่องพิมพ์
@@ -74,14 +78,25 @@ let lastSaid = '';
 async function say(text, mood = 'happy') {
   cancelHear(); // ไม่พูดทับตอนไมค์ยังเปิด
   busy = true; lastSaid = text; await ear.close();
-  bubble(text, 60000);
   const mouth = createMouth(text);
+  bubble(text, 60000, 0); setState('speak'); speaking = true; $('talkText').textContent = 'แตะเพื่อพูดแทรก';
   face.show(mood, 60); face.talk(mouth.shape);
+  // ตัวหนังสือสว่างขึ้นตามคำที่พูดถึง
+  let shown = 0;
+  const light = setInterval(() => {
+    const p = mouth.where();
+    if (p === null) { if (shown < text.length) bubble(text, 60000, shown = text.length); return; }
+    let n = Math.min(text.length, Math.ceil(p * text.length) + 2);
+    while (n < text.length && !/\s/.test(text[n - 1])) n++;
+    if (n > shown) bubble(text, 60000, shown = n);
+  }, 90);
   const how = await speak(text, mouth);
+  clearInterval(light); speaking = false; setState('idle'); $('talkText').textContent = 'กดแล้วพูด';
   face.talk(null); face.show(mood, 1.2);
   bubble(how === 'ok' ? text : how === 'silent' ? `${text} (แตะตรงนี้เพื่อฟังเสียง)` : text, how === 'silent' ? 20000 : 6000);
   $('voiceInfo').textContent = { ok: { cloud: 'เสียงผู้ชายจริงจากเซิร์ฟเวอร์', own: 'เสียงผู้ชายที่สร้างในเครื่อง' }[voiceSource()] || 'เสียงในเครื่อง ดัดให้ทุ้ม', silent: `เสียงไม่ออกในครั้งล่าสุด (${voiceTrouble()})`, 'no-voice': 'เครื่องนี้ยังไม่มีเสียงภาษาไทย' }[how];
   busy = false;
+  if (cutIn) { cutIn = false; setTimeout(() => hear(true)); }
 }
 
 // แตะคำตอบเพื่อฟังซ้ำ
@@ -90,19 +105,16 @@ $('reply').onclick = () => { if (busy || !lastSaid) return; unlockAudio(); unloc
 async function answer(text) {
   if (busy || !text.trim()) return;
   busy = true; quiet = 0; asleep = false; face.setBase('normal');
-  showHeard(text); $('reply').className = '';
-  face.show('thinking', 60);
-  await new Promise(r => setTimeout(r, 450));
-  const wait = setTimeout(() => bubble('กำลังหาคำตอบ…', 60000), 3500);
-  const r = await think(text);
-  clearTimeout(wait);
+  showHeard(text); $('reply').className = 'on dots'; $('said').textContent = $('unsaid').textContent = ''; clearTimeout(bubbleTimer);
+  face.show('thinking', 60); setState('think');
+  const [r] = await Promise.all([think(text), new Promise(done => setTimeout(done, 250))]); // ให้เห็นว่ารับคำถามแล้วแม้คำตอบมาทันที
   const lost = r.mood === 'thinking' && !paired() && !preview; // ตอบไม่ได้เพราะยังไม่มีสมองหลัก บอกทางให้ด้วย
   await say(lost ? 'เรื่องนี้ผมต้องต่อกับคลังความรู้ก่อนครับ กดปุ่มใส่รหัสด้านล่างได้เลย' : r.say, r.mood);
   if (r.sleep) { asleep = true; face.setBase('sleepy'); }
 }
 
 function endHear() {
-  listening = false; clearInterval(hearPulse); $('talk').classList.remove('on'); $('talkText').textContent = 'กดแล้วพูด';
+  listening = false; clearInterval(hearPulse); $('talk').classList.remove('on'); $('talkText').textContent = 'กดแล้วพูด'; if (!busy) setState('idle');
 }
 function cancelHear() { if (listening) { hearTurn++; endHear(); stopListening(); face.show('normal', .1); } }
 // ไมค์ของตัวถอดเสียงบอกแค่ว่ามีคนพูด ไม่บอกความดัง จึงให้หน้าขยับเป็นจังหวะตลอดที่ได้ยิน
@@ -115,7 +127,7 @@ function hearSignal(s) {
 async function hear(asked = false) {
   if (busy || listening || !canHear || document.hidden || $('settings').open) return;
   const turn = ++hearTurn;
-  listening = true; face.show('listening', 30);
+  listening = true; face.show('listening', 30); setState('listen'); warm();
   $('talk').classList.add('on'); $('talkText').textContent = 'กำลังเปิดไมค์…';
   let text = '';
   await ear.close();
@@ -169,9 +181,9 @@ $('wake').onclick = async () => {
   lastGreet = performance.now();
   await say(seen ? 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย มีอะไรคุยกับผมได้เลย' : 'ระบบพร้อม สวัสดีครับ ผมเลเซอร์อาย พูดหรือพิมพ์คุยกับผมได้เลย');
 };
-$('talk').onclick = () => { quiet = 0; if (listening) stopListening(); else { asleep = false; canHear = true; face.setBase('normal'); hear(true); } };
+$('talk').onclick = () => { quiet = 0; if (speaking) { cutIn = true; stopSpeaking(); } else if (listening) stopListening(); else { asleep = false; canHear = true; face.setBase('normal'); hear(true); } };
 $('typed').onsubmit = e => { e.preventDefault(); const t = $('text').value; if (busy || !t.trim()) return; cancelHear(); $('text').value = ''; $('text').blur(); answer(t); };
-$('text').onfocus = cancelHear;
+$('text').onfocus = () => { cancelHear(); warm(); };
 
 const layout = () => face.setPadding(innerHeight < 480 ? 56 : 104, ($('bar').hidden ? $('start') : $('bar')).offsetHeight);
 new ResizeObserver(layout).observe($('start')); new ResizeObserver(layout).observe($('bar')); layout();

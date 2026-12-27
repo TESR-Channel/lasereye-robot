@@ -57,6 +57,9 @@ export function createFace(canvas) {
   let runAt = 0, span = 0, headAt = 0;
   let heard = 0, hearing = 0;
   let act = null, nextAct = 3, lastAct = '', pulse = 0, breathe = 0;
+  let aura = 0, spin = 0, ringOn = 0;
+  // ประกายไฟลอยขึ้นช้าๆ รอบหัว x,y เป็นสัดส่วนของจอ
+  const sparks = Array.from({ length: calm ? 0 : 18 }, () => ({ x: Math.random(), y: Math.random(), r: .6 + Math.random() * 1.6, v: .012 + Math.random() * .03, w: Math.random() * 7 }));
 
   function resize() {
     D = Math.min(devicePixelRatio || 1, 2);
@@ -146,6 +149,12 @@ export function createFace(canvas) {
       const to = talking ? s.open * reach * (.45 + .55 * Math.abs(Math.sin(clock * (9 + i * 1.7) + i * 2.1))) : heard > .08 ? heard * Math.max(.15, 1 - Math.abs(i - 5) / 6.5) * (.55 + .45 * Math.abs(Math.sin(clock * (8 + i * 1.3) + i * 1.9))) : mood === 'listening' && !calm ? .12 + .12 * Math.sin(clock * 5 + i * .7) : breathe * .3 * Math.exp(-(((clock * 5 % 22 - 5 - i) / 1.3) ** 2)); // ไฟวิ่งที่ปากเหมือนไฟสถานะ
       bars[i] += (to - v) * ease(dt, 20);
     });
+    // รัศมีหลังหัวสว่างตามเสียงพูดและเสียงที่ได้ยิน วงแหวนหมุนเร็วขึ้นตอนคิด
+    const live = mood === 'sleepy' ? 0 : 1;
+    aura += ((talking ? .35 + s.open * .9 : mood === 'thinking' ? .5 : mood === 'listening' ? .3 + heard * .6 : .16 * live) - aura) * ease(dt, 8);
+    ringOn += (live - ringOn) * slow;
+    spin += dt * (mood === 'thinking' ? 1.5 : talking ? .32 : .12);
+    for (const p of sparks) { p.y -= p.v * dt * (1 + aura); p.x += Math.sin(clock * .6 + p.w) * .0004; if (p.y < -.03) { p.y = 1.03; p.x = Math.random(); } }
     if (clock > nextBlink) { blinkAt = clock; nextBlink = clock + (Math.random() < .2 ? .3 : 1.8 + Math.random() * 3); }
   }
 
@@ -189,16 +198,44 @@ export function createFace(canvas) {
     g.translate(0, drop); g.clip(lower); layer('jaw', 0, 0);
     g.restore();
   }
+  // หลังหัว: เงาที่พื้น รัศมี และวงแหวนแบบจอเครื่องมือ
+  function backdrop() {
+    const floor = g.createRadialGradient(CX, 2110, 0, CX, 2110, 620);
+    floor.addColorStop(0, 'rgba(0,0,0,.5)'); floor.addColorStop(1, 'rgba(0,0,0,0)');
+    g.save(); g.translate(0, 2110 * .86); g.scale(1, .14); g.fillStyle = floor; g.beginPath(); g.arc(CX, 2110, 620, 0, 7); g.fill(); g.restore();
+    if (aura > .01) {
+      const halo = g.createRadialGradient(CX, CY, 420, CX, CY, 1180);
+      halo.addColorStop(0, rgb(s.laser, Math.min(.5, aura * .42))); halo.addColorStop(.55, rgb(s.laser, Math.min(.2, aura * .12))); halo.addColorStop(1, rgb(s.laser, 0));
+      g.globalCompositeOperation = 'lighter'; g.fillStyle = halo; g.beginPath(); g.arc(CX, CY, 1180, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over';
+    }
+    if (ringOn > .02) {
+      g.lineCap = 'butt';
+      for (const [r, w, n, part, dir, a] of [[905, 5, 3, .62, 1, .34], [948, 2.5, 48, .35, -.6, .26], [990, 9, 4, .16, .45, .2]]) {
+        g.strokeStyle = `rgba(220,188,98,${a * ringOn * (.75 + aura * .5)})`; g.lineWidth = w;
+        const turn = calm ? 0 : spin * dir, arc = Math.PI * 2 / n;
+        for (let i = 0; i < n; i++) { g.beginPath(); g.arc(CX, CY, r, turn + i * arc, turn + (i + part) * arc); g.stroke(); }
+      }
+    }
+  }
   function draw() {
     const cy = pad.top + (H - pad.top - pad.bottom) / 2 - 45 * scale, cx = W / 2;
     g.setTransform(D, 0, 0, D, 0, 0);
     const back = g.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(W, H) * .6);
     back.addColorStop(0, rgb(s.bg.map(v => v * 1.35))); back.addColorStop(.55, rgb(s.bg.map(v => v * .75))); back.addColorStop(1, rgb(s.bg.map(v => v * .3)));
     g.fillStyle = back; g.fillRect(0, 0, W, H);
+    if (ringOn > .02) { // ประกายไฟ: สว่างตรงกลางจอ จางที่ขอบ
+      g.fillStyle = '#f0d488';
+      for (const p of sparks) {
+        const a = ringOn * (.14 + .2 * Math.sin(clock * 1.3 + p.w) ** 2) * Math.sin(Math.min(1, Math.max(0, p.y)) * Math.PI);
+        g.globalAlpha = a; g.beginPath(); g.arc(p.x * W, p.y * H, p.r, 0, 7); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
 
     g.translate(cx + s.x * 46 * scale, cy + (s.y * 26 + (calm ? 0 : Math.sin(clock * 1.9) * (9 + breathe * 13) + s.nod + beat * 20)) * scale);
     const size = scale * (1 + (calm ? 0 : pulse * .008));
     g.scale(size, size); g.translate(-CX, -CY);
+    backdrop();
     if (!talking && heard > .08) { // วงสว่างรอบหัว = ได้ยินเสียงตอนนี้
       g.lineWidth = 5 + heard * 26; g.strokeStyle = `rgba(245,242,236,${Math.min(.8, heard * .85)})`;
       g.beginPath(); g.arc(CX, CY, 800 + heard * 70, 0, 7); g.stroke();
@@ -223,8 +260,18 @@ export function createFace(canvas) {
     eyes();
   }
 
+  // ตอนมีเรื่องให้ดู (พูด ฟัง คิด หันตามคน) วาดเต็มความลื่น ตอนอยู่ว่างวาดครึ่งเดียว ตอนหลับยิ่งน้อย เครื่องจึงไม่ร้อนและประหยัดแบต
   let last = 0;
-  function frame(ms) { step(Math.min(.04, (ms - last) / 1000 || 0)); last = ms; draw(); requestAnimationFrame(frame); }
+  function frame(ms) {
+    requestAnimationFrame(frame);
+    const lively = talking || moodUntil || act || heard > .05 || hearing > .05 || clock - tracked < 2 || mood === 'listening' || mood === 'thinking';
+    const gap = lively ? 12 : mood === 'sleepy' ? 62 : 30;
+    if (ms - last < gap) return;
+    const dt = Math.min(.1, (ms - last) / 1000 || 0), n = Math.ceil(dt / .034) || 1; // ก้าวย่อย ให้การเคลื่อนไหวนิ่งแม้วาดห่าง
+    last = ms;
+    for (let i = 0; i < n; i++) step(dt / n);
+    draw();
+  }
   requestAnimationFrame(frame);
 
   return {

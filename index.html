@@ -13,15 +13,17 @@
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
+<div id="busy" aria-hidden="true"></div>
 <canvas id="face" aria-label="หน้าหุ่นยนต์ LaserEye"></canvas>
 
 <div id="caption">
   <button id="heard" hidden><span id="heardText"></span><b>แก้</b></button>
-  <p id="reply" role="status" aria-live="polite"></p>
+  <p id="reply" role="status" aria-live="polite"><span id="said"></span><span id="unsaid"></span><i id="dots" aria-label="กำลังคิด"><b></b><b></b><b></b></i></p>
 </div>
 
 <main id="start">
   <h1>LaserEye</h1>
+  <p id="brand">TESR ROBOTICS</p>
   <button id="wake">ปลุกหุ่นยนต์</button>
 </main>
 
@@ -29,7 +31,7 @@
   <p id="callHint">เรียก “<b></b>” ได้เลย</p>
   <a id="realSite" href="https://tesr-channel.github.io/lasereye-robot/" target="_blank" rel="noopener" hidden>เปิดหน้าเว็บจริง เพื่อพูดคุยและเรียกชื่อ</a>
   <button id="connect" hidden>ใส่รหัสเพื่อเชื่อมคลังความรู้</button>
-  <button id="talk"><span id="talkText">กดแล้วพูด</span></button>
+  <button id="talk"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span id="talkText">กดแล้วพูด</span></button>
   <form id="typed">
     <input id="text" autocomplete="off" placeholder="หรือพิมพ์ที่นี่" aria-label="ข้อความ">
     <button>ส่ง</button>

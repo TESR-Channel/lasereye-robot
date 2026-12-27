@@ -34,7 +34,7 @@ export async function startCamera(video, onFace, wanted = facing) {
   if (me !== starting) return facing;
   // บางเครื่องให้กล้องอีกตัวมาแทน จึงเชื่อค่าที่กล้องรายงาน
   facing = s.getVideoTracks()[0].getSettings().facingMode || facing;
-  let seen = -1;
+  let seen = -1, found = performance.now();
   const loop = () => {
     if (me !== starting) return;
     if (!document.hidden && video.readyState >= 2 && video.currentTime !== seen) {
@@ -46,10 +46,12 @@ export async function startCamera(video, onFace, wanted = facing) {
         const x = (best.originX + best.width / 2) / video.videoWidth * 2 - 1;
         const y = (best.originY + best.height / 2) / video.videoHeight * 2 - 1;
         // กล้องหน้าหันเข้าหาคน ซ้ายขวาจึงกลับด้านกับจอ
+        found = performance.now();
         onFace({ x: facing === 'environment' ? x : -x, y, size: best.width / video.videoWidth });
       } else onFace(null);
     }
-    timer = setTimeout(loop, 70);
+    // เห็นหน้าคน: ตามให้ลื่น ไม่มีใครนานแล้ว: ตรวจห่างลงเพื่อประหยัดแบต
+    timer = setTimeout(loop, performance.now() - found < 4000 ? 80 : 260);
   };
   loop();
   return facing;

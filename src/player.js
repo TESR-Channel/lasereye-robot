@@ -3,6 +3,11 @@ import { APPLE } from './session.js';
 let ctx, stuck = false; // stuck: ระบบเสียงตัวนี้ค้าง ต้องเปลี่ยนตัวใหม่เมื่อมีโอกาส
 const within = (p, ms, why) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(why)), ms); })]).finally(() => clearTimeout(t)); };
 
+let halt = null, halted = false;
+/** หยุดเสียงที่กำลังพูดทันที (คนพูดแทรก) จนกว่าจะเรียก resumePlay */
+export function stopPlay() { halted = true; halt?.(); }
+export function resumePlay() { halted = false; }
+
 // ช่องเสียงสำรอง: เล่นเป็นไฟล์เสียงธรรมดา ใช้เมื่อระบบเสียงหลักไม่ตื่น
 let tape, tapeOpen = false;
 /** เรียกทุกครั้งที่ผู้ใช้แตะจอ iPhone ยอมให้เปิดระบบเสียงใหม่เฉพาะตอนนั้น */
@@ -106,7 +111,7 @@ function toWav(wave, rate = 24000) {
 }
 
 /** rate ต่ำกว่า 1 ทำให้เสียงทุ้มและใหญ่ขึ้น (และช้าลงตามส่วน); โยน error ถ้าเสียงไม่ออกจริง */
-export async function playSpeech(data, mouth, rate = 1, robot = 0) {
+export async function playSpeech(data, mouth, rate = 1, robot = 0, span = [0, 1], joined = false) {
   let audio;
   if (data instanceof Float32Array) { // คลื่นเสียงจาก src/voice
     audio = new AudioBuffer({ length: data.length, numberOfChannels: 1, sampleRate: 24000 }); audio.copyToChannel(data, 0);
@@ -115,15 +120,16 @@ export async function playSpeech(data, mouth, rate = 1, robot = 0) {
   const follow = now => mouth.follow(() => {
     const at = Math.max(0, now() * 24000 | 0), part = wave.subarray(at, at + 1024);
     return Math.min(1, Math.sqrt(part.reduce((a, v) => a + v * v, 0) / (part.length || 1)) / LOUD * .8);
-  }, () => Math.max(0, now()) / length);
+  }, () => span[0] + (span[1] - span[0]) * Math.min(1, Math.max(0, now()) / length));
   // iPhone ลดเสียงของ AudioContext ลงหลังใช้ไมค์ (WebKit bug 218012, 236219) แต่ไม่ลดเสียงของไฟล์ธรรมดา จึงเล่นเป็นไฟล์ก่อน
   const [first, second] = APPLE ? [playTape, playLive] : [playLive, playTape];
-  try { await first(wave, length, follow); }
-  catch (e) { console.warn('audio route', e); await second(wave, length, follow); }
-  finally { mouth.follow(null, null); }
+  try { await first(wave, length, follow, joined); }
+  catch (e) { console.warn('audio route', e); await second(wave, length, follow, joined); }
+  finally { halt = null; mouth.follow(null, null); }
 }
 
 async function playLive(wave, length, follow) {
+  if (halted) return;
   await running();
   const clock = ctx, src = clock.createBufferSource(), sound = clock.createBuffer(1, wave.length, 24000);
   sound.copyToChannel(wave, 0); src.buffer = sound; src.connect(clock.destination);
@@ -134,6 +140,7 @@ async function playLive(wave, length, follow) {
       const end = setTimeout(done, length * 1000 + 1500);
       const stalled = setTimeout(() => { if (clock.currentTime - begin < .05) { clearTimeout(end); no(new Error('audio stalled')); } }, 700);
       src.onended = () => { clearTimeout(end); clearTimeout(stalled); done(); };
+      halt = () => { try { src.stop(); } catch { /* จบไปแล้ว */ } clearTimeout(end); clearTimeout(stalled); done(); };
       src.start();
     });
   } catch (e) {
@@ -143,9 +150,10 @@ async function playLive(wave, length, follow) {
   }
 }
 
-async function playTape(wave, length, follow) {
-  // เงียบนำหน้าเล็กน้อย กันคำแรกหายตอน iPhone เพิ่งเปิดลำโพง
-  const lead = .2, all = new Float32Array(wave.length + lead * 24000); all.set(wave, lead * 24000);
+async function playTape(wave, length, follow, joined) {
+  if (halted) return;
+  // เงียบนำหน้าเล็กน้อย กันคำแรกหายตอน iPhone เพิ่งเปิดลำโพง ท่อนถัดไปไม่ต้อง
+  const lead = joined ? .03 : .2, all = new Float32Array(wave.length + lead * 24000); all.set(wave, lead * 24000);
   const url = URL.createObjectURL(toWav(all)), t = tape ||= new Audio();
   t.src = url; t.volume = 1;
   try {
@@ -155,6 +163,7 @@ async function playTape(wave, length, follow) {
       const end = setTimeout(done, (length + lead) * 1000 + 2000);
       const stalled = setTimeout(() => { if (t.currentTime < .05) { clearTimeout(end); no(new Error('tape stalled')); } }, 1200);
       t.onended = () => { clearTimeout(end); clearTimeout(stalled); done(); };
+      halt = () => { clearTimeout(end); clearTimeout(stalled); done(); };
     });
   } catch (e) { tapeOpen = false; throw e; }
   finally { t.pause(); t.onended = null; URL.revokeObjectURL(url); }

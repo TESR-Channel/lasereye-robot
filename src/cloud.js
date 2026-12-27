@@ -1,6 +1,6 @@
 // ต่อแอปกับสมองบนเซิร์ฟเวอร์ และสั่งอุปกรณ์ที่อยู่ในวงเน็ตเดียวกับแท็บเล็ต
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
-import { post } from './server.js';
+import { post, SERVER } from './server.js';
 
 const LocalNet = registerPlugin('LocalNet');
 const box = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* จำไม่ได้ */ } } };
@@ -12,6 +12,14 @@ export async function pair(code) {
   return r.name;
 }
 export function unpair() { token = ''; chat = null; box.set('robotToken', ''); }
+
+let warmed = 0;
+/** ปลุกเซิร์ฟเวอร์ไว้ก่อนตั้งแต่คนเริ่มพูด คำตอบจะได้ไม่ต้องรอเซิร์ฟเวอร์ตื่น */
+export function warm() {
+  if (!token || Date.now() < warmed) return;
+  warmed = Date.now() + 60000;
+  fetch(`${SERVER}/warm`, { method: 'POST', mode: 'no-cors' }).catch(() => {});
+}
 
 /** เสียงพูดผู้ชายไทยจากเซิร์ฟเวอร์ คืนไฟล์ mp3 */
 export const voice = (text, deep) => post('voice', { text, deep }, token, 7000, true);

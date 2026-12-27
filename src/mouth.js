@@ -62,6 +62,8 @@ export function createMouth(text, now = () => performance.now() / 1000) {
     },
     /** มีคลื่นเสียงจริง: loud() ความดัง 0-1, at() พูดไปแล้วกี่ส่วน */
     follow(loud, at) { level = loud; progress = at; },
+    /** พูดไปแล้วกี่ส่วนของข้อความ 0..1 หรือ null ถ้าไม่รู้ */
+    where: () => progress ? progress() : null,
     /** พูดจบ: จำความเร็วไว้ใช้ประโยคหน้า */
     finish() { const took = now() - began; if (started && !level && length > .5 && took > .3) pace = Math.max(.5, Math.min(1.8, length / took)); },
     shape() {

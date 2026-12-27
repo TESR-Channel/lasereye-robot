@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { SpeechRecognition as Ear } from '@capacitor-community/speech-recognition';
 import { TextToSpeech as Mouth } from '@capacitor-community/text-to-speech';
 
-import { playSpeech } from './player.js';
+import { playSpeech, stopPlay, resumePlay } from './player.js';
 import { APPLE, micMode, speakerMode, speakerReady } from './session.js';
 import { loadVoice, makeSpeech } from './voice/client.js';
 
@@ -34,18 +34,50 @@ async function speakCloud(text, mouth) {
     return true;
   } catch (e) {
     console.warn('cloud voice', e);
-    cloudRest = Date.now() + (e.code === 'voice' || e.code === 'voice-limit' ? 600000 : 30000);
+    cloudRest = Date.now() + (e.code === 'voice' ? 6 * 3600000 : e.code === 'voice-limit' ? 600000 : 30000); // 'voice' = ยังไม่ได้ตั้งค่าเสียงบนเซิร์ฟเวอร์
     return false;
   }
 }
 // เสียงผู้ชายที่แอปสร้างเอง ใช้เสียงของเครื่อง (มักเป็นผู้หญิง) เฉพาะเมื่อเครื่องนี้โหลดเสียงผู้ชายไม่ได้จริงๆ
 // ถ้าแค่ช้าหรือระบบเสียงถูกพัก ให้เงียบแล้วชวนแตะฟัง ดีกว่าเสียงเปลี่ยนไปมา
 export const prepareVoice = () => { loadVoice().catch(e => console.warn('own voice', e)); };
-/** คืน 'ok', 'silent' หรือ 'none' (เครื่องนี้ใช้เสียงนี้ไม่ได้) */
-async function speakOwn(text, mouth) {
+/** แบ่งคำตอบเป็นท่อนตามเว้นวรรค ท่อนแรกๆ สั้นเพื่อให้เริ่มพูดเร็วและไม่สะดุดระหว่างท่อน คืน [[ข้อความ, ตำแหน่งเริ่ม]] */
+export function chunks(text, sizes = [42, 70, 110]) {
+  const out = [];
+  let now = '', from = 0, at = 0;
+  for (const part of text.match(/\s*\S+\s*/g) || []) {
+    if (now && now.length + part.length > sizes[Math.min(out.length, sizes.length - 1)]) { out.push([now, from]); from = at; now = ''; }
+    now += part; at += part.length;
+  }
+  if (now) out.push([now, from]);
+  return out;
+}
+let halted = false;
+/** หยุดพูดทันที เช่น คนพูดแทรก */
+export function stopSpeaking() {
+  halted = true; stopPlay();
+  if (!native) globalThis.speechSynthesis?.cancel();
+}
+/** คืน 'ok', 'silent' หรือ 'none' (เครื่องนี้ใช้เสียงนี้ไม่ได้); ready คือสัญญาว่าลำโพงพร้อมแล้ว */
+async function speakOwn(text, mouth, ready) {
   try { await within(loadVoice(), 12000); } catch (e) { console.warn('own voice', e); trouble = `load ${e.message}`; return e.message === 'timeout' ? 'silent' : 'none'; }
-  try { await playSpeech(await makeSpeech(text), mouth, deep.man, deep.robot); return 'ok'; }
-  catch (e) { console.warn('own voice', e); trouble = e.message; return 'silent'; }
+  const parts = chunks(text), total = text.length || 1, skip = e => { if (e.message !== 'nothing to say') throw e; };
+  // สร้างเสียงท่อนถัดไประหว่างที่ท่อนนี้กำลังพูด
+  if (!parts.length) { trouble = 'nothing to say'; return 'silent'; }
+  let wave = makeSpeech(parts[0][0]), played = 0;
+  try {
+    for (let i = 0; i < parts.length && !halted; i++) {
+      const now = wave, [, from] = parts[i];
+      if (i + 1 < parts.length) { wave = now.catch(() => {}).then(() => makeSpeech(parts[i + 1][0])); wave.catch(() => {}); }
+      const sound = await now.catch(skip);
+      if (!i) await ready;
+      if (!sound || halted) continue;
+      await playSpeech(sound, mouth, deep.man, deep.robot, [from / total, (from + parts[i][0].length) / total], played > 0);
+      played++;
+    }
+  } catch (e) { console.warn('own voice', e); trouble = e.message; return 'silent'; }
+  if (!played && !halted) trouble = 'nothing to say';
+  return played || halted ? 'ok' : 'silent';
 }
 const MALE = /(^|[^e])male|niwat|smtm/i;
 const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -154,6 +186,7 @@ async function speakWeb(text, mouth, startLimit) {
     let how = await utter(part, offset, voice, man ? 1 : deep.plain, mouth, startLimit);
     if (how === 'dead') { await wait(300); how = await utter(part, offset, voice, man ? 1 : deep.plain, mouth, startLimit); }
     if (how === 'dead') return 'silent';
+    if (halted) break;
   }
   mouth.finish();
   return 'ok';
@@ -178,13 +211,15 @@ async function speakNative(text, mouth) {
 
 /** พูดจนจบ คืน 'ok', 'silent' (เสียงไม่ออก) หรือ 'no-voice' (เครื่องไม่มีเสียงไทย) */
 export async function speak(text, mouth, startLimit = 3500) {
-  await Promise.race([hearing, wait(APPLE ? 2500 : 900)]); // รอให้ไมค์ปิดสนิทก่อน
-  await speakerReady();
+  halted = false; resumePlay();
+  // รอให้ไมค์ปิดสนิทและลำโพงพร้อม ระหว่างนั้นเริ่มสร้างเสียงไปก่อนได้เลย
+  const ready = (async () => { await Promise.race([hearing, wait(APPLE ? 2500 : 900)]); await speakerReady(); })();
   let how;
-  if (await speakCloud(text, mouth)) { source = 'cloud'; return 'ok'; }
-  source = 'own'; how = await speakOwn(text, mouth);
-  if (how === 'none') try { source = 'device'; how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
+  if (cloud && Date.now() >= cloudRest) { await ready; if (await speakCloud(text, mouth)) { source = 'cloud'; return 'ok'; } }
+  source = 'own'; how = await speakOwn(text, mouth, ready);
+  if (how === 'none') try { await ready; source = 'device'; how = await (native ? speakNative(text, mouth) : speakWeb(text, mouth, startLimit)); }
   catch (e) { console.warn('voice', e); how = 'silent'; }
+  if (halted) return 'ok';
   if (how !== 'ok') { mouth.start(); await wait(Math.min(6000, 500 + mouth.length * 1000)); }
   return how;
 }
