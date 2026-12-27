@@ -4,6 +4,7 @@ import { SpeechRecognition as Ear } from '@capacitor-community/speech-recognitio
 import { TextToSpeech as Mouth } from '@capacitor-community/text-to-speech';
 
 import { playSpeech } from './player.js';
+import { APPLE, micMode, speakerMode, speakerReady } from './session.js';
 import { loadVoice, makeSpeech } from './voice/client.js';
 
 const RobotVoice = registerPlugin('RobotVoice'); // มีในแอปที่ติดตั้งตั้งแต่เวอร์ชัน 3
@@ -51,8 +52,6 @@ const WebEar = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognitio
 let active, hearing = Promise.resolve();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const within = (p, ms) => Promise.race([p, wait(ms).then(() => { throw new Error('timeout'); })]);
-// iPhone ใช้ช่องเสียงร่วมกันระหว่างไมค์กับลำโพง ต้องบอกว่ากำลังจะฟังหรือพูด ไม่อย่างนั้นเสียงพูดเบาหรือหายไป
-const session = type => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* ไม่รองรับ */ } };
 
 export async function askMic() {
   if (native) {
@@ -68,10 +67,10 @@ export async function listen(onPartial = () => {}, onSignal = () => {}) {
   // บางเครื่องเงียบหายไปเลยถ้าไม่ได้ยินเสียง จึงตัดจบเองที่ 15 วินาที
   let t;
   const limit = new Promise(r => { t = setTimeout(() => { stopListening(); r(''); }, 15000); });
-  session('play-and-record');
+  micMode();
   const turn = hearOnce(onPartial, onSignal);
   hearing = turn.catch(() => {});
-  try { return await Promise.race([turn, limit]); } finally { clearTimeout(t); }
+  try { return await Promise.race([turn, limit]); } finally { clearTimeout(t); speakerMode(); }
 }
 async function hearOnce(onPartial, onSignal) {
   if (native) {
@@ -179,8 +178,8 @@ async function speakNative(text, mouth) {
 
 /** พูดจนจบ คืน 'ok', 'silent' (เสียงไม่ออก) หรือ 'no-voice' (เครื่องไม่มีเสียงไทย) */
 export async function speak(text, mouth, startLimit = 3500) {
-  await Promise.race([hearing, wait(900)]); // รอให้ไมค์ปิดสนิทก่อน
-  session('playback');
+  await Promise.race([hearing, wait(APPLE ? 2500 : 900)]); // รอให้ไมค์ปิดสนิทก่อน
+  await speakerReady();
   let how;
   if (await speakCloud(text, mouth)) { source = 'cloud'; return 'ok'; }
   source = 'own'; how = await speakOwn(text, mouth);

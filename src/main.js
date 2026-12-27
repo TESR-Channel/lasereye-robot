@@ -6,6 +6,7 @@ import { createMouth } from './mouth.js';
 import { think, greeting, useAI, useCloud } from './brain.js';
 import { ask, pair, paired, unpair, voice } from './cloud.js';
 import { askMic, listen, stopListening, speak, setDepth, unlockVoice, useVoice, voiceSource, voiceTrouble, prepareVoice } from './speech.js';
+import { APPLE, speakerMode } from './session.js';
 import { chime, unlockAudio, restAudio } from './player.js';
 import { startCamera, flipCamera, stopCamera } from './vision.js';
 import { createEar } from './ear.js';
@@ -44,12 +45,15 @@ const ear = createEar(() => {
 }, state => {
   $('callHint').classList.toggle('on', state === 'on');
   $('callInfo').textContent = {
-    on: 'กำลังรอฟัง', loading: 'กำลังเตรียม…', off: '', failed: 'เครื่องนี้ยังใช้ไม่ได้',
+    on: 'กำลังรอฟัง', loading: 'กำลังเตรียม…', off: APPLE ? 'ถ้าเปิด โวลูมอาจดังบ้างเบาบ้าง' : '', failed: 'เครื่องนี้ยังใช้ไม่ได้',
     denied: native ? 'ต้องติดตั้งแอปตัวใหม่อีกครั้งเดียวก่อน' : 'ยังไม่ได้อนุญาตให้ใช้ไมค์',
   }[state];
 }, level => { if (level > .25) face.hear(level); });
 $('callName').textContent = CALL; $('callHint').querySelector('b').textContent = CALL;
-$('call').checked = true;
+// บน iPhone การเปิดไมค์รอฟังชื่อทำให้ปุ่มโวลูมไปปรับเสียงโทรศัพท์แทนเสียงหุ่นยนต์ จึงปิดไว้ก่อน
+const callKey = APPLE ? 'callApple' : 'call';
+$('call').checked = !APPLE;
+if (APPLE) $('callInfo').textContent = 'ถ้าเปิด โวลูมอาจดังบ้างเบาบ้าง';
 // หน้าตัวอย่างบน claude.ai ไม่มีตัวรอฟังชื่อ และในแอป Claude บนมือถือเปิดไมค์ไม่ได้เลย จึงชวนไปหน้าเว็บจริง
 const preview = !!globalThis.claude?.use;
 $('realSite').hidden = !preview; $('callHint').hidden = preview;
@@ -58,10 +62,10 @@ if (!preview && navigator.standalone) {
   $('realSite').removeAttribute('target');
   $('realSite').href = `x-safari-${location.href}`; $('realSite').textContent = 'ถ้าหุ่นยนต์ไม่ได้ยิน แตะเพื่อเปิดใน Safari';
 }
-try { const v = localStorage.getItem('call'); if (v) $('call').checked = v === '1'; } catch { /* ใช้ค่าเริ่มต้น */ }
+try { const v = localStorage.getItem(callKey); if (v) $('call').checked = v === '1'; } catch { /* ใช้ค่าเริ่มต้น */ }
 $('call').onchange = () => {
   if ($('call').checked) { ear.unlock(); ear.retry(); }
-  try { localStorage.setItem('call', $('call').checked ? '1' : '0'); } catch { /* ไม่จำก็ได้ */ }
+  try { localStorage.setItem(callKey, $('call').checked ? '1' : '0'); } catch { /* ไม่จำก็ได้ */ }
 };
 const tuneEar = () => ear.set(!preview && awake && canHear && !busy && !listening && !document.hidden && !$('settings').open && $('call').checked);
 setInterval(tuneEar, 300);
@@ -153,7 +157,7 @@ async function openCamera(start) {
 prepareVoice();
 $('wake').onclick = async () => {
   if (awake) return;
-  awake = true; unlockAudio(); unlockVoice(); ear.unlock();
+  awake = true; speakerMode(); unlockAudio(); unlockVoice(); ear.unlock();
   $('start').hidden = true; $('bar').hidden = false;
   face.setBase('normal'); face.show('surprised', .8);
   // ขอสิทธิ์ทีละอย่าง กล้องก่อนแล้วไมค์

@@ -1,4 +1,5 @@
 // เปิดไมค์รอฟังคำเรียกตอนหุ่นยนต์ว่าง และคืนไมค์ก่อนถอดเสียงหรือพูด
+import { micMode, speakerMode } from './session.js';
 import { KEYWORDS } from './wake-words.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -24,17 +25,18 @@ export function createEar(onCall, onState = () => {}, onLevel = () => {}) {
     mic.stream.getTracks().forEach(t => t.stop());
     mic.source.disconnect(); mic.node.port.onmessage = null; mic.node.disconnect(); mic = null;
     ctx?.suspend().catch(() => {});
+    speakerMode();
   }
   async function open() {
     set('loading');
     try { await load(); } catch (e) { console.warn('ear', e); blocked = true; set('failed'); return; }
     if (!want) return;
-    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* ไม่รองรับ */ }
+    micMode();
     let stream;
     // ปิดตัวตัดเสียงสะท้อน ไม่อย่างนั้น Android สลับไปโหมดโทรศัพท์และเสียงหุ่นยนต์เบาลง
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
     catch (e) {
-      console.warn('ear mic', e);
+      console.warn('ear mic', e); speakerMode();
       if (/NotAllowed|Security/i.test(e.name)) { blocked = true; set('denied'); }
       else { await wait(1500); set('off'); }
       return;
@@ -58,7 +60,7 @@ export function createEar(onCall, onState = () => {}, onLevel = () => {}) {
       if (want) set('on'); else release();
     } catch (e) {
       console.warn('ear audio', e);
-      stream.getTracks().forEach(t => t.stop()); ctx?.close().catch(() => {}); ctx = null;
+      stream.getTracks().forEach(t => t.stop()); ctx?.close().catch(() => {}); ctx = null; speakerMode();
       await wait(1500); set('off');
     }
   }

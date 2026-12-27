@@ -1,3 +1,4 @@
+import { APPLE } from './session.js';
 // เล่นไฟล์เสียงพูดและวัดความดังสดๆ ให้ปากขยับตามเสียงจริง
 let ctx, stuck = false; // stuck: ระบบเสียงตัวนี้ค้าง ต้องเปลี่ยนตัวใหม่เมื่อมีโอกาส
 const within = (p, ms, why) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(why)), ms); })]).finally(() => clearTimeout(t)); };
@@ -76,7 +77,7 @@ const level = wave => { // ความดังเฉลี่ยเฉพา�
   for (const v of wave) if (Math.abs(v) > .01) { sum += v * v; n++; }
   return n && Math.sqrt(sum / n);
 };
-const LOUD = .22, TOP = .9;
+const LOUD = .3, TOP = .96;
 /** แต่งเสียงให้เสร็จก่อนเล่น ทุกประโยคจึงดังเท่ากันและยอดคลื่นไม่เกินจนแตก คืน Float32Array ที่ 24000 Hz */
 export async function render(audio, rate, robot) {
   const usual = level(audio.getChannelData(0));
@@ -84,7 +85,7 @@ export async function render(audio, rate, robot) {
   const c = new OfflineAudioContext(1, Math.ceil((audio.duration / rate + .15) * 24000), 24000);
   const src = c.createBufferSource(), gain = c.createGain(), even = c.createDynamicsCompressor(), giant = robotVoice(c, robot);
   src.buffer = audio; src.playbackRate.value = rate; gain.gain.value = .12 / usual;
-  even.threshold.value = -24; even.ratio.value = 4; even.knee.value = 12; even.attack.value = .004; even.release.value = .12;
+  even.threshold.value = -26; even.ratio.value = 6; even.knee.value = 12; even.attack.value = .004; even.release.value = .12;
   src.connect(gain).connect(giant.input); giant.out.connect(even).connect(c.destination); src.start();
   const wave = (await c.startRendering()).getChannelData(0), up = LOUD / level(wave);
   // กดยอดคลื่นแบบค่อยเป็นค่อยไป มองล่วงหน้า 5 มิลลิวินาที รูปคลื่นจึงไม่ถูกตัด
@@ -103,8 +104,6 @@ function toWav(wave, rate = 24000) {
   wave.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
   return new Blob([v], { type: 'audio/wav' });
 }
-// iPhone ลดเสียงของ AudioContext ลงหลังใช้ไมค์ (WebKit bug 218012, 236219) แต่ไม่ลดเสียงของไฟล์ธรรมดา จึงเล่นเป็นไฟล์ก่อน
-const APPLE = !!globalThis.navigator?.audioSession || /iPhone|iPad/.test(globalThis.navigator?.userAgent || '');
 
 /** rate ต่ำกว่า 1 ทำให้เสียงทุ้มและใหญ่ขึ้น (และช้าลงตามส่วน); โยน error ถ้าเสียงไม่ออกจริง */
 export async function playSpeech(data, mouth, rate = 1, robot = 0) {
@@ -116,7 +115,8 @@ export async function playSpeech(data, mouth, rate = 1, robot = 0) {
   const follow = now => mouth.follow(() => {
     const at = Math.max(0, now() * 24000 | 0), part = wave.subarray(at, at + 1024);
     return Math.min(1, Math.sqrt(part.reduce((a, v) => a + v * v, 0) / (part.length || 1)) / LOUD * .8);
-  }, () => now() / length);
+  }, () => Math.max(0, now()) / length);
+  // iPhone ลดเสียงของ AudioContext ลงหลังใช้ไมค์ (WebKit bug 218012, 236219) แต่ไม่ลดเสียงของไฟล์ธรรมดา จึงเล่นเป็นไฟล์ก่อน
   const [first, second] = APPLE ? [playTape, playLive] : [playLive, playTape];
   try { await first(wave, length, follow); }
   catch (e) { console.warn('audio route', e); await second(wave, length, follow); }
@@ -144,13 +144,15 @@ async function playLive(wave, length, follow) {
 }
 
 async function playTape(wave, length, follow) {
-  const url = URL.createObjectURL(toWav(wave)), t = tape ||= new Audio();
+  // เงียบนำหน้าเล็กน้อย กันคำแรกหายตอน iPhone เพิ่งเปิดลำโพง
+  const lead = .2, all = new Float32Array(wave.length + lead * 24000); all.set(wave, lead * 24000);
+  const url = URL.createObjectURL(toWav(all)), t = tape ||= new Audio();
   t.src = url; t.volume = 1;
   try {
     await within(t.play(), 3000, 'tape asleep');
-    follow(() => t.currentTime);
+    follow(() => t.currentTime - lead);
     await new Promise((done, no) => {
-      const end = setTimeout(done, length * 1000 + 2000);
+      const end = setTimeout(done, (length + lead) * 1000 + 2000);
       const stalled = setTimeout(() => { if (t.currentTime < .05) { clearTimeout(end); no(new Error('tape stalled')); } }, 1200);
       t.onended = () => { clearTimeout(end); clearTimeout(stalled); done(); };
     });
