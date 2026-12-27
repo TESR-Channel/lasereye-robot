@@ -10,7 +10,7 @@ export function unlockAudio() {
     if (stuck || ctx?.state === 'closed') { ctx?.close().catch(() => {}); ctx = null; stuck = false; }
     ctx ||= new AudioContext();
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
-    if (tapeOpen) return;
+    if (tapeOpen || (tape && !tape.paused)) return;
     tape ||= new Audio();
     tape.src = URL.createObjectURL(toWav(new Float32Array(2400)));
     tape.play().then(() => { tapeOpen = true; }, () => {});
@@ -49,40 +49,52 @@ async function running() {
   throw new Error('audio asleep');
 }
 
-/** แต่งเสียงให้เป็นหุ่นยนต์ยักษ์: เบสหนา คำรามต่ำ และก้องแบบโลหะ amount 0..1; คืนช่องเข้าและช่องออก */
+/** แต่งเสียงให้เป็นหุ่นยนต์ยักษ์: เนื้อเสียงหนา และก้องแบบโลหะ amount 0..1; คืนช่องเข้าและช่องออก
+ *  ลำโพงมือถือเปล่งเสียงต่ำกว่า 150 Hz ไม่ได้ ถ้าเร่งเบสจะแตก จึงตัดทิ้งแล้วเน้นย่าน 270 Hz ให้รู้สึกทุ้มแทน */
 export function robotVoice(ctx, amount) {
-  const input = ctx.createGain(), out = ctx.createGain(), clear = ctx.createBiquadFilter();
-  clear.type = 'peaking'; clear.frequency.value = 1900; clear.Q.value = .8; clear.gain.value = 5 * amount; // ให้ยังฟังคำออกบนลำโพงเล็ก
-  out.gain.value = 1 - .5 * amount; // กันเสียงแตก
-  const body = ctx.createBiquadFilter(), dull = ctx.createBiquadFilter(), warm = ctx.createWaveShaper();
-  body.type = 'lowshelf'; body.frequency.value = 190; body.gain.value = 6 * amount;
-  dull.type = 'highshelf'; dull.frequency.value = 3800; dull.gain.value = -3 * amount;
-  const k = 1 + 2.2 * amount;
-  warm.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * k) / Math.tanh(k)); warm.oversample = '2x';
-  // คำราม: สั่นความดังเร็วๆ ให้เกิดเสียงย่านต่ำกว่าเสียงเดิม
+  const input = ctx.createGain(), out = ctx.createGain(), warm = ctx.createWaveShaper();
+  const band = (type, hz, gain, q = .8) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.gain.value = gain; f.Q.value = q; return f; };
+  const k = 1 + .6 * amount;
+  warm.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * k) / Math.tanh(k)); warm.oversample = '4x';
+  // สั่นความดังเบาๆ ให้มีเนื้อเสียงแบบเครื่องจักร แรงกว่านี้จะฟังเหมือนเสียงแตก
   const growl = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
-  lfo.type = 'triangle'; lfo.frequency.value = 47; depth.gain.value = .32 * amount; growl.gain.value = 1 - .2 * amount;
+  lfo.type = 'sine'; lfo.frequency.value = 47; depth.gain.value = .1 * amount;
   lfo.connect(depth).connect(growl.gain); lfo.start();
-  input.connect(body).connect(clear).connect(dull).connect(warm).connect(growl).connect(out);
+  input.connect(band('highpass', 170, 0, 0)).connect(band('highpass', 150, 0, 0)).connect(band('peaking', 290, 3 * amount)).connect(band('peaking', 1900, 5 * amount))
+    .connect(band('highshelf', 4200, -3 * amount)).connect(warm).connect(growl).connect(out);
   // โลหะ: เสียงสะท้อนสั้นมากในตัวถัง
   for (const [time, back, mix] of [[.0061, .5, .3], [.0137, .42, .22]]) {
     const delay = ctx.createDelay(.05), again = ctx.createGain(), wet = ctx.createGain();
     delay.delayTime.value = time; again.gain.value = back; wet.gain.value = mix * amount;
     growl.connect(delay); delay.connect(again).connect(delay); delay.connect(wet).connect(out);
   }
-  return { input, out, stop() { try { lfo.stop(); } catch { /* หยุดไปแล้ว */ } out.disconnect(); } };
+  return { input, out };
 }
 
-/** ต่อสายเสียงของ audio เข้ากับลำโพงของ c พร้อมแต่งเสียง */
-function wire(c, audio, usual, rate, robot) {
-  const src = c.createBufferSource(), meter = c.createAnalyser(), gain = c.createGain(), limit = c.createDynamicsCompressor();
-  meter.fftSize = 1024;
-  gain.gain.value = Math.max(1, Math.min(4, .22 / usual)); // เสียงเบาให้ดังขึ้น
-  limit.threshold.value = -8; limit.ratio.value = 12;
-  src.buffer = audio; src.playbackRate.value = rate;
-  const giant = robotVoice(c, robot);
-  src.connect(meter).connect(gain).connect(giant.input); giant.out.connect(limit).connect(c.destination);
-  return { src, meter, giant };
+const level = wave => { // ความดังเฉลี่ยเฉพาะช่วงที่มีเสียงพูด
+  let sum = 0, n = 0;
+  for (const v of wave) if (Math.abs(v) > .01) { sum += v * v; n++; }
+  return n && Math.sqrt(sum / n);
+};
+const LOUD = .22, TOP = .9;
+/** แต่งเสียงให้เสร็จก่อนเล่น ทุกประโยคจึงดังเท่ากันและยอดคลื่นไม่เกินจนแตก คืน Float32Array ที่ 24000 Hz */
+export async function render(audio, rate, robot) {
+  const usual = level(audio.getChannelData(0));
+  if (!usual) throw new Error('empty audio');
+  const c = new OfflineAudioContext(1, Math.ceil((audio.duration / rate + .15) * 24000), 24000);
+  const src = c.createBufferSource(), gain = c.createGain(), even = c.createDynamicsCompressor(), giant = robotVoice(c, robot);
+  src.buffer = audio; src.playbackRate.value = rate; gain.gain.value = .12 / usual;
+  even.threshold.value = -24; even.ratio.value = 4; even.knee.value = 12; even.attack.value = .004; even.release.value = .12;
+  src.connect(gain).connect(giant.input); giant.out.connect(even).connect(c.destination); src.start();
+  const wave = (await c.startRendering()).getChannelData(0), up = LOUD / level(wave);
+  // กดยอดคลื่นแบบค่อยเป็นค่อยไป มองล่วงหน้า 5 มิลลิวินาที รูปคลื่นจึงไม่ถูกตัด
+  const step = 120, hold = new Float32Array(Math.ceil(wave.length / step) + 2).fill(1);
+  for (let i = 0; i < wave.length; i++) { const b = i / step | 0; hold[b] = Math.min(hold[b], TOP / Math.max(TOP, Math.abs(wave[i] * up))); }
+  const near = hold.map((_, i) => Math.min(...hold.subarray(Math.max(0, i - 1), i + 2)));
+  for (let i = near.length - 2; i >= 0; i--) near[i] = Math.min(near[i], near[i + 1] + .15);
+  for (let i = 1; i < near.length; i++) near[i] = Math.min(near[i], near[i - 1] + .04);
+  for (let i = 0; i < wave.length; i++) { const b = i / step | 0, t = i % step / step; wave[i] *= up * (near[b] * (1 - t) + near[b + 1] * t); }
+  return wave;
 }
 function toWav(wave, rate = 24000) {
   const v = new DataView(new ArrayBuffer(44 + wave.length * 2)), word = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
@@ -91,7 +103,8 @@ function toWav(wave, rate = 24000) {
   wave.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
   return new Blob([v], { type: 'audio/wav' });
 }
-const loud = (buf, usual) => Math.min(1, Math.sqrt(buf.reduce((a, v) => a + v * v, 0) / buf.length) / usual * .8);
+// iPhone ลดเสียงของ AudioContext ลงหลังใช้ไมค์ (WebKit bug 218012, 236219) แต่ไม่ลดเสียงของไฟล์ธรรมดา จึงเล่นเป็นไฟล์ก่อน
+const APPLE = !!globalThis.navigator?.audioSession || /iPhone|iPad/.test(globalThis.navigator?.userAgent || '');
 
 /** rate ต่ำกว่า 1 ทำให้เสียงทุ้มและใหญ่ขึ้น (และช้าลงตามส่วน); โยน error ถ้าเสียงไม่ออกจริง */
 export async function playSpeech(data, mouth, rate = 1, robot = 0) {
@@ -99,19 +112,23 @@ export async function playSpeech(data, mouth, rate = 1, robot = 0) {
   if (data instanceof Float32Array) { // คลื่นเสียงจาก src/voice
     audio = new AudioBuffer({ length: data.length, numberOfChannels: 1, sampleRate: 24000 }); audio.copyToChannel(data, 0);
   } else audio = await within(new OfflineAudioContext(1, 1, 24000).decodeAudioData(data), 5000, 'decode stuck');
-  const wave = audio.getChannelData(0);
-  let sum = 0, n = 0;
-  for (let i = 0; i < wave.length; i += 8) if (Math.abs(wave[i]) > .01) { sum += wave[i] ** 2; n++; }
-  if (!n) throw new Error('empty audio');
-  const usual = Math.sqrt(sum / n);
-  try { await running(); await playLive(audio, usual, mouth, rate, robot); }
-  catch (e) { console.warn('live audio', e); await playTape(audio, usual, mouth, rate, robot); }
+  const wave = await render(audio, rate, robot), length = wave.length / 24000;
+  const follow = now => mouth.follow(() => {
+    const at = Math.max(0, now() * 24000 | 0), part = wave.subarray(at, at + 1024);
+    return Math.min(1, Math.sqrt(part.reduce((a, v) => a + v * v, 0) / (part.length || 1)) / LOUD * .8);
+  }, () => now() / length);
+  const [first, second] = APPLE ? [playTape, playLive] : [playLive, playTape];
+  try { await first(wave, length, follow); }
+  catch (e) { console.warn('audio route', e); await second(wave, length, follow); }
+  finally { mouth.follow(null, null); }
 }
 
-async function playLive(audio, usual, mouth, rate, robot) {
-  const clock = ctx, { src, meter, giant } = wire(clock, audio, usual, rate, robot), buf = new Float32Array(1024);
-  const begin = clock.currentTime, length = audio.duration / rate;
-  mouth.follow(() => { meter.getFloatTimeDomainData(buf); return loud(buf, usual); }, () => (clock.currentTime - begin) / length);
+async function playLive(wave, length, follow) {
+  await running();
+  const clock = ctx, src = clock.createBufferSource(), sound = clock.createBuffer(1, wave.length, 24000);
+  sound.copyToChannel(wave, 0); src.buffer = sound; src.connect(clock.destination);
+  const begin = clock.currentTime;
+  follow(() => clock.currentTime - begin);
   try {
     await new Promise((done, no) => {
       const end = setTimeout(done, length * 1000 + 1500);
@@ -123,22 +140,20 @@ async function playLive(audio, usual, mouth, rate, robot) {
     try { src.stop(); } catch { /* ยังไม่ได้เริ่ม */ }
     if (ctx === clock) stuck = true;
     throw e;
-  } finally { mouth.follow(null, null); setTimeout(giant.stop, 200); }
+  }
 }
 
-async function playTape(audio, usual, mouth, rate, robot) {
-  const length = audio.duration / rate, off = new OfflineAudioContext(1, Math.ceil((length + .15) * 24000), 24000);
-  wire(off, audio, usual, rate, robot).src.start();
-  const wave = (await off.startRendering()).getChannelData(0), url = URL.createObjectURL(toWav(wave)), t = tape ||= new Audio();
-  t.src = url;
+async function playTape(wave, length, follow) {
+  const url = URL.createObjectURL(toWav(wave)), t = tape ||= new Audio();
+  t.src = url; t.volume = 1;
   try {
     await within(t.play(), 3000, 'tape asleep');
-    mouth.follow(() => { const at = t.currentTime * 24000 | 0; return loud(wave.subarray(at, at + 1024), usual) || 0; }, () => t.currentTime / length);
+    follow(() => t.currentTime);
     await new Promise((done, no) => {
       const end = setTimeout(done, length * 1000 + 2000);
       const stalled = setTimeout(() => { if (t.currentTime < .05) { clearTimeout(end); no(new Error('tape stalled')); } }, 1200);
       t.onended = () => { clearTimeout(end); clearTimeout(stalled); done(); };
     });
   } catch (e) { tapeOpen = false; throw e; }
-  finally { t.pause(); t.onended = null; mouth.follow(null, null); URL.revokeObjectURL(url); }
+  finally { t.pause(); t.onended = null; URL.revokeObjectURL(url); }
 }
