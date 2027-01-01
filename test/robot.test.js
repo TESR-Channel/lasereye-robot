@@ -49,3 +49,41 @@ test('ข้อความอ่านออกเสียงไม่หล�
   assert.ok(s.includes('ที อี เอส อาร์') && s.includes('&#60;break/&#62; &#38; &#34;ดี&#34;<') && s.includes('pitch="-10%"'));
   assert.ok(ssml('ก', 'x').includes('pitch="-6%"'));
 });
+
+test('token ใน URL ไม่หลุดและไม่ซ้ำใน header', () => {
+  const l = { kind: 'api', tool: 'lamp', title: 'ไฟ', description: 'ไฟ', mode: 'live', method: 'GET', url: 'http://203.0.113.10:8080/{token}/update/V0', params: [{ name: 'value', type: 'text', choices: ['1', '0'] }] };
+  assert.equal(checkLink(l), '');
+  const q = toRequest({ ...l, secret: 'a/b' }, { value: '1' });
+  assert.equal(q.url, 'http://203.0.113.10:8080/a%2Fb/update/V0?value=1');
+  assert.deepEqual(q.headers, {});
+  assert.match(toRequest({ ...l, secret: '' }, { value: '1' }).url, /token/);
+  assert.match(checkLink({ ...l, url: 'http://{token}.x/a' }), /หลังชื่อเครื่อง/);
+  assert.match(checkLink({ ...l, method: 'POST', body: '{"t":"{token}"}' }), /token/);
+  const own = { ...l, secret: 'S', params: [...l.params, { name: 'token', type: 'text' }] };
+  assert.equal(toRequest(own, { value: '1', token: 'x' }).url, 'http://203.0.113.10:8080/x/update/V0?value=1');
+  assert.equal(toRequest(own, { value: '1', token: 'x' }).headers.Authorization, 'S');
+});
+test('ตัวอย่างการกรอกผ่านการตรวจจริง และใช้ที่อยู่สมมติ', async () => {
+  const { SAMPLES } = await import('../src/admin/samples.js');
+  for (const s of Object.values(SAMPLES)) {
+    assert.equal(checkLink(s.link), '');
+    assert.match(new URL(s.link.url).hostname, /^203\.0\.113\.|\.example\.com$/);
+  }
+  assert.equal(`GET ${toRequest({ ...SAMPLES.api.link, secret: '' }, { value: '1' }).url}`.replace('%7Btoken%7D', '{token}'), SAMPLES.api.sent);
+});
+test('ลองต่อ MCP ทั้งแบบ JSON และ SSE', async () => {
+  const { probe } = await import('../supabase/functions/robot/mcp.js');
+  const { outcome } = await import('../src/admin/outcome.js');
+  const seen = [];
+  const server = sse => async (_u, o) => {
+    const m = JSON.parse(o.body); seen.push([m.method, o.headers]);
+    if (!m.id) return new Response(null, { status: 202 });
+    const text = JSON.stringify({ jsonrpc: '2.0', id: m.id, result: m.method === 'initialize' ? { protocolVersion: '2025-06-18' } : { tools: [{ name: 'go_to', description: 'ไป' }] } });
+    return new Response(sse ? `event: message\r\ndata: {"method":"x"}\r\n\r\ndata: ${text}\r\n\r\n` : text, { headers: { 'content-type': sse ? 'text/event-stream' : 'application/json', 'mcp-session-id': 's1' } });
+  };
+  for (const sse of [false, true]) assert.deepEqual(await probe({ url: 'https://x/mcp', secret: 'Bearer k' }, server(sse)), { ok: true, text: 'MCP พบ 1 คำสั่ง', tools: [{ name: 'go_to', about: 'ไป' }] });
+  assert.equal(seen[0][1].Authorization, 'Bearer k'); assert.equal(seen.at(-1)[1]['Mcp-Session-Id'], 's1');
+  const no = await probe({ url: 'https://x/mcp' }, async () => new Response('no', { status: 401 }));
+  assert.equal(no.ok, false); assert.match(outcome(no).hint, /token/);
+  assert.match((await probe({ url: 'https://x' }, async () => new Response('<html>'))).text, /ผิดรูปแบบ/);
+});

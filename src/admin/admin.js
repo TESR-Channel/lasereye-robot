@@ -1,5 +1,7 @@
 import { post } from '../server.js';
 import { knowledge } from './knowledge.js';
+import { outcome } from './outcome.js';
+import { SAMPLES } from './samples.js';
 import { talkBox } from './talk.js';
 import { again, btn, busy, del, field, h, select, toast, when } from './ui.js';
 
@@ -83,9 +85,17 @@ const PAGES = {
         const r = await api('links.draft', { text: doc.value }); await load();
         toast(`สร้างแล้ว ${r.saved.length} คำสั่ง${r.skipped.length ? `, ข้าม ${r.skipped.length}: ${r.skipped.join('; ')}` : ''}`, !r.saved.length);
       }, 'main'))));
+    const guide = h('div.stack'), pickSample = h('div.row');
     const editor = h('div'), list = h('section.card', {}, h('div.row', {}, h('h2.grow', {}, 'คำสั่งอุปกรณ์'),
       btn('เพิ่ม API', () => edit(editor, { kind: 'api' })), btn('เพิ่ม MCP', () => edit(editor, { kind: 'mcp' }))), editor);
     const MODE = { live: 'ใช้งานจริง', test: 'ทดลอง', off: 'ปิด' };
+    const showSample = key => {
+      const again = key === guide.dataset.key; guide.dataset.key = again ? '' : key;
+      for (const b of pickSample.children) b.setAttribute('aria-pressed', b.dataset.key === guide.dataset.key);
+      guide.replaceChildren(...(again ? [] : sample(SAMPLES[key], () => { edit(editor, { ...SAMPLES[key].link, mode: key === 'api' ? 'test' : 'off' }); editor.scrollIntoView({ behavior: 'smooth' }); })));
+    };
+    for (const [key, s] of Object.entries(SAMPLES)) { const b = btn(s.label, () => showSample(key)); b.dataset.key = key; b.setAttribute('aria-pressed', false); pickSample.append(b); }
+    main.append(h('section.card', {}, h('h2', {}, 'ดูตัวอย่างการกรอก'), h('p.dim', {}, 'แบบฟอร์มที่กรอกครบแล้ว พร้อมผลตอนใช้ได้และใช้ไม่ได้ ที่อยู่และรหัสในตัวอย่างเป็นของสมมติ'), pickSample, guide));
     if (!data.links.length) list.append(h('p.dim', {}, 'ยังไม่มีคำสั่ง เพิ่มเองหรือให้ AI สร้างจากเอกสารได้'));
     for (const l of data.links) {
       const place = h('div');
@@ -138,7 +148,21 @@ const PAGES = {
   },
 };
 
-function edit(place, l) {
+const verdict = r => {
+  const o = outcome(r);
+  return h('div.result' + (r.ok ? '' : '.no'), {}, h('b', {}, o.title), h('pre', {}, r.text), h('small', {}, o.hint), r.tools?.length && h('ul', {}, r.tools.map(t => h('li', {}, h('b', {}, t.name), t.about && ` ${t.about}`))));
+};
+function sample(s, use) {
+  const form = h('div'), talk = (r, say) => [verdict(r), say && h('div.said', {}, say)];
+  edit(form, s.link, s.secret);
+  return [h('h3', {}, '1. กรอกแบบนี้'), h('fieldset', { disabled: true }, form), h('dl', {}, s.how.flatMap(([t, d]) => [h('dt', {}, t), h('dd', {}, d)])),
+    h('h3', {}, '2. พอมีคนพูด'), h('div.said.me', {}, s.say), h('pre.dim', {}, s.sent),
+    h('h3', {}, '3. ถ้าใช้ได้'), ...talk(...s.good), h('h3', {}, '4. ถ้าใช้ไม่ได้ จะบอกว่าต้องแก้ตรงไหน'), ...s.bad.flatMap(b => talk(...b)),
+    h('div.row', {}, btn('ใช้ตัวอย่างนี้เป็นแบบ', use, 'main'), h('small', {}, 'เปิดฟอร์มที่กรอกไว้ให้ แก้เป็นของจริงแล้วค่อยบันทึก'))].filter(Boolean);
+}
+
+/** demo คือข้อความในช่องรหัสของตัวอย่าง ถ้ามี ฟอร์มจะดูได้อย่างเดียว */
+function edit(place, l, demo) {
   const api0 = l.kind === 'api';
   const v = { title: '', tool: '', description: '', mode: api0 ? 'test' : 'off', place: 'cloud', confirm: false, method: 'POST', url: '', params: [], body: '', auth_header: 'Authorization', ...l };
   const f = {
@@ -149,7 +173,7 @@ function edit(place, l) {
     confirm: h('input', { type: 'checkbox', checked: v.confirm }), method: select(v.method, { GET: 'GET', POST: 'POST', PUT: 'PUT', PATCH: 'PATCH', DELETE: 'DELETE' }),
     url: h('input', { value: v.url, placeholder: api0 ? 'http://192.168.1.50/light/{room}' : 'https://…/mcp', inputMode: 'url' }),
     body: h('textarea', { value: v.body, placeholder: '{"state": "{state}"}', style: 'min-height:80px' }),
-    auth_header: h('input', { value: v.auth_header }), secret: h('input', { type: 'password', autocomplete: 'off', placeholder: v.has_secret ? 'มีอยู่แล้ว เว้นว่างไว้ถ้าไม่เปลี่ยน' : 'เช่น Bearer xxxx' }),
+    auth_header: h('input', { value: v.auth_header }), secret: h('input', { type: 'password', autocomplete: 'off', placeholder: demo || (v.has_secret ? 'มีอยู่แล้ว เว้นว่างไว้ถ้าไม่เปลี่ยน' : 'เช่น Bearer xxxx') }),
   };
   const params = h('div', { style: 'display:grid;gap:10px' }), rows = [];
   const addParam = (p = { name: '', type: 'text', description: '', required: true }) => {
@@ -165,12 +189,12 @@ function edit(place, l) {
   place.replaceChildren(h('div.item', { style: 'display:grid;gap:14px' },
     h('div.two', {}, field('ชื่อ', f.title), field('ชื่อคำสั่งภาษาอังกฤษ', f.tool)), field('คำอธิบายให้ AI', f.description),
     api0 ? h('div.two', {}, field('สถานะ', f.mode), field('ใครเป็นคนส่งคำสั่ง', f.place)) : field('สถานะ', f.mode, 'Claude จะต่อ MCP นี้เองจากอินเทอร์เน็ต ระบบถามยืนยันก่อนทำให้ไม่ได้ จึงควรต่อเฉพาะ MCP ที่ปลอดภัย'),
-    api0 ? h('div', { style: 'display:grid;gap:14px;grid-template-columns:110px 1fr' }, field('วิธีส่ง', f.method), field('ที่อยู่ (URL)', f.url)) : field('ที่อยู่ MCP (https)', f.url),
+    api0 ? h('div', { style: 'display:grid;gap:14px;grid-template-columns:110px 1fr' }, field('วิธีส่ง', f.method), field('ที่อยู่ (URL)', f.url, 'ถ้า token อยู่ใน URL ให้พิมพ์ {token} แทน แล้วใส่ตัวจริงในช่องรหัส')) : field('ที่อยู่ MCP (https)', f.url),
     api0 && h('h3', {}, 'ข้อมูลที่ AI ต้องเติม'), api0 && params, api0 && h('div.row', {}, btn('เพิ่มช่องข้อมูล', () => addParam())),
     api0 && field('รูปแบบข้อมูลที่ส่ง (JSON)', f.body, 'ใส่ {ชื่อช่อง} ตรงที่ให้ AI เติม เว้นว่างได้ถ้าส่งทุกช่องตรงๆ'),
     h('div.two', {}, api0 && field('ชื่อ header ของรหัส', f.auth_header), field('รหัสหรือ token', f.secret, 'เก็บบนเซิร์ฟเวอร์ ไม่แสดงกลับมาอีก')),
     api0 && h('label.c', {}, f.confirm, 'ให้หุ่นยนต์ถามยืนยันก่อนทำ (แนะนำสำหรับการเคลื่อนที่หรือปลดล็อก)'),
-    h('div.row', {}, btn('บันทึก', async () => {
+    !demo && h('div.row', {}, btn('บันทึก', async () => {
       const out = { id: v.id, kind: v.kind, params: api0 ? read() : [] };
       for (const [k, el] of Object.entries(f)) out[k] = el.type === 'checkbox' ? el.checked : el.value;
       if (!out.secret) delete out.secret;
@@ -178,14 +202,15 @@ function edit(place, l) {
     }, 'main'), btn('ยกเลิก', () => place.replaceChildren()),
     api0 && v.id && v.url && v.place === 'cloud' && btn('ทดสอบส่งจริง', () => {
       const ins = v.params.map(p => [p, p.type === 'yesno' ? h('input', { type: 'checkbox' }) : p.choices?.length ? select(p.choices[0], Object.fromEntries(p.choices.map(c => [c, c]))) : h('input', { type: p.type === 'number' ? 'number' : 'text' })]);
-      const out = h('pre');
+      const out = h('div');
       tryBox.replaceChildren(h('div.param', {}, ins.map(([p, i]) => field(p.name, i)), btn('ส่งเลย', async () => {
         const args = {};
         for (const [p, i] of ins) { if (p.type === 'yesno') args[p.name] = i.checked; else if (i.value !== '') args[p.name] = p.type === 'number' ? Number(i.value) : i.value; }
-        const r = await api('links.fire', { id: v.id, args }); out.className = r.ok ? 'live' : 'err'; out.textContent = r.text;
+        const r = await api('links.fire', { id: v.id, args }); out.replaceChildren(verdict(r));
       }, 'main')), out);
-    })), tryBox));
-  f.title.focus();
+    }),
+    !api0 && v.id && v.url && btn('ทดสอบการเชื่อมต่อ', async b => { busy(b, 'กำลังต่อ…'); tryBox.replaceChildren(verdict(await api('links.probe', { id: v.id }))); })), tryBox));
+  if (!demo) f.title.focus();
 }
 
 token ? load().catch(e => { if (token) { app.replaceChildren(h('main', {}, h('p', {}, e.message), h('div.row', {}, btn('ลองใหม่', () => load()), btn('ออกจากระบบ', logout)))); } }) : showLogin();

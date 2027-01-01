@@ -2,6 +2,9 @@
 const HOLE = /\{([a-z][a-z0-9_]*)\}/gi;
 const TYPES = { text: 'string', number: 'number', yesno: 'boolean' };
 
+/** {token} ใน URL คือรหัสที่เก็บไว้ในช่อง secret ใช้กับอุปกรณ์ที่รับ token ในที่อยู่ เช่น Blynk หน้าหลังบ้านและบันทึกจึงไม่เห็นตัวจริง */
+export const tokenInUrl = l => l.kind !== 'mcp' && /\{token\}/.test(l.url || '') && !(l.params || []).some(p => p.name === 'token');
+
 /** คืนข้อความผิดพลาดภาษาไทย หรือ '' ถ้าใช้ได้ */
 export function checkLink(l) {
   if (!/^[a-z][a-z0-9_]{1,39}$/.test(l.tool || '')) return 'ชื่อคำสั่งต้องเป็น a-z ตัวเลข หรือ _ และขึ้นต้นด้วยตัวอักษร';
@@ -24,7 +27,8 @@ export function checkLink(l) {
     names.add(p.name);
   }
   if (l.body?.trim()) try { JSON.parse(l.body); } catch { return 'ข้อมูลที่ส่ง (body) ต้องเป็น JSON ที่ถูกต้อง'; }
-  for (const [, n] of `${l.url || ''} ${l.body || ''}`.matchAll(HOLE)) if (!names.has(n)) return `มี {${n}} แต่ยังไม่ได้เพิ่มช่องข้อมูลชื่อนี้`;
+  const url = tokenInUrl(l) ? l.url.replaceAll('{token}', '') : l.url || '';
+  for (const [, n] of `${url} ${l.body || ''}`.matchAll(HOLE)) if (!names.has(n)) return `มี {${n}} แต่ยังไม่ได้เพิ่มช่องข้อมูลชื่อนี้`;
   return '';
 }
 
@@ -68,10 +72,11 @@ const fill = (v, args) => {
 /** @returns {{method: string, url: string, headers: Record<string, string>, body?: string}} */
 export function toRequest(l, args) {
   const used = new Set([...l.url.matchAll(HOLE)].map(m => m[1]));
-  let url = l.url.replace(HOLE, (_, n) => encodeURIComponent(args[n] ?? ''));
+  const inUrl = tokenInUrl(l);
+  let url = l.url.replace(HOLE, (all, n) => inUrl && n === 'token' ? (l.secret ? encodeURIComponent(l.secret) : all) : encodeURIComponent(args[n] ?? ''));
   const rest = Object.fromEntries(Object.entries(args).filter(([k]) => !used.has(k)));
   /** @type {Record<string, string>} */ const headers = {};
-  if (l.secret) headers[l.auth_header || 'Authorization'] = l.secret;
+  if (l.secret && !inUrl) headers[l.auth_header || 'Authorization'] = l.secret;
   let body;
   if (l.method === 'GET') {
     const u = new URL(url);
